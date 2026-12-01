@@ -1,0 +1,85 @@
+name: Release (macOS)
+
+# "Run workflow" on a branch or a tag builds the .dmg on a macOS runner and uploads it with its SHA-256 as an artifact.
+# It never touches releases: the file is attached to one by hand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Apple Silicon. onnxruntime-node ships no Intel binary, so neither do I.
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist:mac
+      - name: Check the signature, the permission texts and the native modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=release/mac-arm64/Pragma.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # Captured first: under pipefail, grep -q closing the pipe early would fail the step.
+          signature=$(codesign --display --verbose=2 "$app" 2>&1)
+          echo "$signature"
+          grep -q 'Signature=adhoc' <<< "$signature"
+          grep -qE 'flags=.*runtime' <<< "$signature"
+          entitlements=$(codesign --display --entitlements - --xml "$app" 2>/dev/null)
+          for key in cs.allow-jit cs.disable-library-validation device.audio-input; do
+            grep -q "com.apple.security.$key" <<< "$entitlements"
+          done
+          for key in NSMicrophoneUsageDescription NSScreenCaptureUsageDescription NSAudioCaptureUsageDescription LSMinimumSystemVersion; do
+            /usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist"
+          done
+          test "$(lipo -archs "$app/Contents/MacOS/Pragma")" = arm64
+          modules="$app/Contents/Resources/app.asar.unpacked/node_modules"
+          for addon in onnxruntime-node/bin/napi-v6/darwin/arm64/onnxruntime_binding.node @napi-rs/canvas-darwin-arm64/skia.darwin-arm64.node; do
+            node -e 'require(require("path").resolve(process.argv[1])); console.log("loads:", process.argv[1])' "$modules/$addon"
+          done
+          test ! -e "$app/Contents/Resources/loopback.exe"
+          inside=$(npx --no-install asar list "$app/Contents/Resources/app.asar")
+          if grep -qE '^/(src|tests|docs|scripts|.github)(/|$)' <<< "$inside"; then
+            echo "the package holds files of the repository"; exit 1
+          fi
+      - name: Start the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$PWD/release/mac-arm64/Pragma.app/Contents/MacOS/Pragma" > smoke.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat smoke.log
+          # Still running, with a live window process, and far enough to have opened its database.
+          kill -0 "$pid"
+          pgrep -fl 'Pragma Helper \(Renderer\)'
+          data="$HOME/Library/Application Support"
+          test -f "$data/Pragma-Copilot/pragma-v3.db" || test -f "$data/copilot/kairos.db"
+          kill "$pid"
+      - name: SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          for f in *.dmg; do
+            shasum -a 256 "$f" | tee "$f.sha256"
+          done
+          ls -l ./*.dmg
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pragma-macos-dmg
+          path: |
+            release/*.dmg
+            release/*.dmg.sha256
+          if-no-files-found: error

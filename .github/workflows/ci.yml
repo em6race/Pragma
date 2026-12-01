@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Checks only read the code; a pull request's workflow must not get a token that can write to the repo.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # The app ships for Windows, so I check there too: path handling and the tests of the loopback helper, which only run
+    # once loopback.exe exists (it is built below, before the tests; the script does nothing off Windows). macOS has its
+    # own native modules (onnxruntime, canvas), engine lookup and executable bits.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Tests and the bundle build never launch Electron, so skip the ~100 MB binary download.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build-loopback.cjs
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

@@ -1,0 +1,150 @@
+{
+  "name": "pragma",
+  "productName": "Pragma",
+  "version": "3.0.0",
+  "description": "Local-first AI defense & mentorship assistant (BYOK + Telegram)",
+  "main": "out/main/index.js",
+  "private": true,
+  "scripts": {
+    "predev": "node scripts/build-loopback.cjs",
+    "prebuild": "node scripts/build-loopback.cjs",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "dist": "electron-vite build && electron-builder --win nsis --publish never",
+    "icon": "node scripts/make-icon.ts",
+    "dist:dir": "electron-vite build && electron-builder --win dir --publish never",
+    "dist:qa": "electron-vite build --mode qa && electron-builder --config scripts/qa-builder.cjs --publish never",
+    "dist:mac": "electron-vite build && electron-builder --mac dmg --arm64 --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.3.0",
+    "mammoth": "^1.13.0",
+    "onnxruntime-node": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "45.1.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.5"
+  },
+  "author": "Pragma",
+  "build": {
+    "beforePack": "scripts/before-pack.cjs",
+    "afterPack": "scripts/after-pack.cjs",
+    "appId": "app.pragma.defense",
+    "productName": "Pragma",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**",
+      "node_modules/onnxruntime-node/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/silero_vad.onnx",
+        "to": "silero_vad.onnx"
+      }
+    ],
+    "win": {
+      "executableName": "Pragma",
+      "icon": "resources/icon.ico",
+      "files": [
+        "out/**",
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
+      ],
+      "extraResources": [
+        {
+          "from": "resources/bin/loopback.exe",
+          "to": "loopback.exe"
+        }
+      ],
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "resources/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "minimumSystemVersion": "14.2",
+      "identity": "-",
+      "timestamp": "none",
+      "notarize": false,
+      "hardenedRuntime": true,
+      "entitlements": "resources/entitlements.mac.plist",
+      "entitlementsInherit": "resources/entitlements.mac.plist",
+      "files": [
+        "out/**",
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.*.dylib"
+      ],
+      "asarUnpack": [
+        "node_modules/@napi-rs/**"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Pragma recognizes your speech on this Mac to suggest answers.",
+        "NSScreenCaptureUsageDescription": "Pragma captures system audio to hear the other person, and takes a screenshot of the area you select when you ask it to.",
+        "NSAudioCaptureUsageDescription": "Pragma listens to system audio to recognize the other person's speech on this Mac."
+      }
+    },
+    "dmg": {
+      "artifactName": "Pragma-${version}-${arch}.${ext}",
+      "writeUpdateInfo": false
+    },
+    "nsis": {
+      "include": "resources/installer.nsh",
+      "artifactName": "Pragma Setup ${version}.${ext}",
+      "uninstallDisplayName": "Pragma",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Pragma",
+      "deleteAppDataOnUninstall": false
+    },
+    "electronLanguages": [
+      "ru",
+      "uk",
+      "en-US",
+      "zh-CN"
+    ]
+  },
+  "license": "MIT"
+}

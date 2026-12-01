@@ -1,66 +1,98 @@
-name: Build & Release Windows Executables
+name: Release
 
+# Push a tag like v0.1.0 to build the installer on a clean Windows runner and
+# attach it to a DRAFT release. Nothing is published automatically, and an
+# existing release (draft or published) is never touched.
 on:
   push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag_name:
-        description: 'Optional Git tag for publishing a GitHub Release (leave empty for build-only run)'
-        required: false
-        default: ''
-        type: string
+    tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      - name: Install dependencies
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      - name: Collect the files to publish
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-
-      - name: Run unit tests
-        run: pytest -q
-
-      - name: Build & verify Windows executables
-        run: python build_exe.py --target both --verify
-
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+          set -e
+          mkdir upload
+          cp release/*.exe release/*.blockmap upload/
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then cp "$notes" upload/release-notes.md; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pragma-windows-dist
-          path: |
-            dist/Pragma.exe
-            dist/Pragma-win64-portable.zip
-            dist/SHA256SUMS.txt
+          name: installer
+          path: upload/*
+          if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag_name != ''
-        uses: softprops/action-gh-release@v2
+  # The only job with write access. It runs no repository code and no
+  # third-party packages: it takes the finished files and makes the draft.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
-          generate_release_notes: true
-          files: |
-            dist/Pragma.exe
-            dist/Pragma-win64-portable.zip
-            dist/SHA256SUMS.txt
-          body: |
-            ### Завантаження для Windows 10/11 (x64)
+          name: installer
+          path: release
+      - name: Create a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The list endpoint, unlike `gh release view`, also returns drafts.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | .id')
+          if [ -n "$existing" ]; then
+            echo "Release for $TAG already exists (id: $existing); leaving it untouched."
+            exit 0
+          fi
 
-            - **`Pragma.exe`** — один автономний файл (не потребує Python; перший запуск ~3–5 сек на розпакування).
-            - **`Pragma-win64-portable.zip`** — портативна папка `Pragma/` (розпакувати та запускати `Pragma.exe` з миттєвим стартом).
-            - **`SHA256SUMS.txt`** — контрольні суми SHA-256.
+          exe=$(ls release/*.exe | head -1)
+          sha=$(sha256sum "$exe" | awk '{print $1}')
+          name=$(basename "$exe")
+          if [ -f release/release-notes.md ]; then
+            cp release/release-notes.md notes.md
+            printf '\n**SHA-256** `%s`:\n`%s`\n' "$name" "$sha" >> notes.md
+          else
+            cat > notes.md <<NOTES
+          Локальный AI-ассистент для защиты проектов, экзаменов и менторства (Windows). Распознавание речи на вашем ПК (whisper.cpp + Silero VAD), ответы на вашей модели (BYOK + Telegram-пульт).
 
-            > Після запуску налаштуй ключі в **Налаштування → Провайдери й токени**, модель розпізнавання у **Мова і звук**, та за потреби **Telegram-пульт**.
+          **Установка:** скачайте \`$name\` и запустите.
+
+          > Установщик **не подписан** сертификатом, поэтому Windows SmartScreen покажет «Неизвестный издатель».
+          > Это ожидаемо для открытого проекта без платного сертификата: «Подробнее» → «Выполнить в любом случае».
+          > Целостность файла можно сверить по контрольной сумме ниже.
+
+          **Что внутри:** раздельный захват микрофона и системного звука, локальный ASR, оверлей с защитой от захвата экрана, индексация папки проекта по номерам строк, лекции Moodle HTML, Telegram-бот и пульт, офлайн-режим, история в SQLite.
+
+          **SHA-256** \`$name\`:
+          \`$sha\`
+          NOTES
+          fi
+          gh release create "$TAG" release/*.exe release/*.blockmap \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Pragma $TAG" --notes-file notes.md

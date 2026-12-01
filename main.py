@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 import sys
 import threading
@@ -14,7 +15,7 @@ import capture
 from asr.assets import AsrAssets
 from bot import TelegramBridge
 from budget.budget import BudgetManager
-from config import SettingsStore, get_app_data_dir
+from config import SettingsStore, get_app_data_dir, get_resource_path, get_runtime_dir
 from net.guard import NetGuard
 from overlay import StealthOverlay
 from providers.registry import ProviderRegistry
@@ -23,7 +24,7 @@ from storage.db import PragmaDB
 from storage.secrets import SecretStore
 from ui.dashboard import DashboardWindow
 from ui.picker import RegionPickerOverlay
-from ui.tray import PragmaTray
+from ui.tray import PragmaTray, generate_pragma_icon
 from ui.win32_utils import display_protection_supported
 
 
@@ -50,21 +51,81 @@ def _remove_pid_file(pid_path: Path) -> None:
         pass
 
 
+def _run_self_check(out_file: str | None = None) -> int:
+    """Verify bundled resources and binary imports inside a frozen executable."""
+    try:
+        checks: list[str] = []
+        vad_path = get_resource_path("resources", "silero_vad.onnx")
+        if not vad_path.is_file():
+            raise FileNotFoundError(f"Missing bundled Silero VAD model: {vad_path}")
+        import numpy as np
+
+        from asr.vad import SileroGate
+
+        gate = SileroGate(vad_path)
+        if gate.speech_seconds(np.zeros(1600, dtype=np.int16)) < 0.0:
+            raise RuntimeError("SileroGate failed to initialize ONNX Runtime session")
+        checks.append("silero_vad=ok")
+
+        import config as _cfg
+
+        if "DEFENSE_SAY_HINT" not in _cfg.PROMPTS:
+            raise RuntimeError("prompts.json missing DEFENSE_SAY_HINT")
+        checks.append("prompts=ok")
+
+        import bs4  # noqa: F401
+        import certifi
+        import docx  # noqa: F401
+        import httpx  # noqa: F401
+        import keyboard  # noqa: F401
+        import mss  # noqa: F401
+        import pyaudiowpatch  # noqa: F401
+        import pypdf  # noqa: F401
+        from PIL import Image  # noqa: F401
+
+        if not Path(certifi.where()).is_file():
+            raise FileNotFoundError(f"Missing certifi CA bundle: {certifi.where()}")
+        checks.append("deps=ok")
+
+        summary = "PRAGMA_SELF_CHECK_OK " + " ".join(checks)
+        if out_file:
+            Path(out_file).write_text(summary + "\n", encoding="utf-8")
+        else:
+            print(summary)
+        return 0
+    except Exception as exc:
+        err = f"PRAGMA_SELF_CHECK_ERROR {type(exc).__name__}: {exc}"
+        if out_file:
+            Path(out_file).write_text(err + "\n", encoding="utf-8")
+        else:
+            print(err, file=sys.stderr)
+        return 1
+
+
 def main() -> int:
+    multiprocessing.freeze_support()
+    if "--self-check" in sys.argv:
+        out_path: str | None = None
+        if "--self-check-out" in sys.argv:
+            idx = sys.argv.index("--self-check-out")
+            if idx + 1 < len(sys.argv):
+                out_path = sys.argv[idx + 1]
+        return _run_self_check(out_path)
+
     capture.enable_dpi_awareness()
     data_dir = get_app_data_dir()
     pid_path = _write_pid_file(data_dir)
 
     secrets = SecretStore(data_dir / "secrets.bin")
     store = SettingsStore(data_dir, secrets)
-    store.import_from_dotenv(Path(__file__).resolve().parent / ".env")
+    store.import_from_dotenv(get_runtime_dir() / ".env")
     db = PragmaDB(data_dir / "pragma.db")
 
     guard = NetGuard()
     budget = BudgetManager(db)
     registry = ProviderRegistry(store, secrets, guard)
     asr_assets = AsrAssets(data_dir / "asr", guard)
-    vad_path = Path(__file__).resolve().parent / "resources" / "silero_vad.onnx"
+    vad_path = get_resource_path("resources", "silero_vad.onnx")
 
     controller = SessionController(
         settings_store=store,
@@ -78,6 +139,8 @@ def main() -> int:
     )
 
     app = QApplication(sys.argv)
+    app.setApplicationName("Pragma")
+    app.setWindowIcon(generate_pragma_icon())
     app.setQuitOnLastWindowClosed(False)
 
     st = store.get()

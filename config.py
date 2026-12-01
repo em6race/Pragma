@@ -27,6 +27,26 @@ ProviderPreset = Literal["openrouter", "mistral", "openai", "anthropic", "gemini
 ModelRole = Literal["quick_answer", "deep_answer", "vision"]
 
 
+def get_bundle_dir() -> Path:
+    """Return directory containing bundled read-only assets (PyInstaller _MEIPASS or repo root)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass)
+    return Path(__file__).resolve().parent
+
+
+def get_runtime_dir() -> Path:
+    """Return directory next to the executable when frozen, or repo root in source mode."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def get_resource_path(*parts: str) -> Path:
+    """Resolve a bundled read-only resource path for both source and PyInstaller builds."""
+    return get_bundle_dir().joinpath(*parts)
+
+
 def get_app_data_dir() -> Path:
     """Return Pragma's persistent user data directory (%APPDATA%\\Pragma on Windows)."""
     override = os.getenv("PRAGMA_DATA_DIR")
@@ -444,9 +464,9 @@ _DEFAULT_PROMPTS = {
 
 PROMPTS: dict[str, str] = dict(_DEFAULT_PROMPTS)
 try:
-    _prompts_file = Path(__file__).resolve().parent / "prompts.json"
-    if _prompts_file.exists():
-        PROMPTS.update(json.loads(_prompts_file.read_text(encoding="utf-8")))
+    for _prompts_file in (get_resource_path("prompts.json"), get_runtime_dir() / "prompts.json"):
+        if _prompts_file.exists():
+            PROMPTS.update(json.loads(_prompts_file.read_text(encoding="utf-8")))
 except Exception as exc:
     print(f"Warning: Could not load prompts.json: {exc}")
 

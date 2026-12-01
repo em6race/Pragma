@@ -313,3 +313,25 @@ def test_telegram_photo_message_question(tmp_path: Path, monkeypatch: Any) -> No
     assert sent[0]["reply_to"] == 88
     assert edited and "STRIDE" in edited[-1]["text"]
     assert captured_bodies and "image_url" in captured_bodies[-1]
+
+
+def test_resource_path_helpers(tmp_path: Path, monkeypatch: Any) -> None:
+    import config as cfg
+
+    assert cfg.get_resource_path("resources", "silero_vad.onnx").is_file()
+    assert cfg.get_resource_path("prompts.json").is_file()
+
+    fake_bundle = tmp_path / "meipass"
+    (fake_bundle / "resources").mkdir(parents=True)
+    vad_copy = fake_bundle / "resources" / "silero_vad.onnx"
+    vad_copy.write_bytes(b"vad")
+    monkeypatch.setattr(sys, "_MEIPASS", str(fake_bundle), raising=False)
+    assert cfg.get_bundle_dir() == fake_bundle
+    assert cfg.get_resource_path("resources", "silero_vad.onnx") == vad_copy
+
+    fake_exe = tmp_path / "portable" / "Pragma.exe"
+    fake_exe.parent.mkdir(parents=True)
+    fake_exe.write_bytes(b"exe")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    assert cfg.get_runtime_dir() == fake_exe.parent

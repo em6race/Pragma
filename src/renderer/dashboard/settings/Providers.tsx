@@ -150,9 +150,15 @@ export function ModelSelect({ providerId, value, onChange }: { providerId: strin
     <div className="col" style={{ gap: 4 }}>
       <div className="row">
         {manual || (models && !models.length) ? (
-          <input className="input mono grow" placeholder={t('ID модели')} value={value} onChange={(e) => onChange(e.target.value)} />
+          <input
+            className="input mono grow"
+            aria-label={t('ID модели')}
+            placeholder={t('ID модели')}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
         ) : (
-          <select className="input grow" value={known ? value : ''} onChange={(e) => onChange(e.target.value)}>
+          <select className="input grow" aria-label={t('ID модели')} value={known ? value : ''} onChange={(e) => onChange(e.target.value)}>
             <option value="">{models ? t('— выберите модель —') : t('загрузка…')}</option>
             {models?.map((m) => (
               <option key={m.id} value={m.id}>
@@ -162,7 +168,7 @@ export function ModelSelect({ providerId, value, onChange }: { providerId: strin
             ))}
           </select>
         )}
-        <button className="btn sm" title={t('Обновить список из API')} onClick={() => void load(true)}>
+        <button className="btn sm" aria-label={t('Обновить список из API')} title={t('Обновить список из API')} onClick={() => void load(true)}>
           ↻
         </button>
         <button className="btn sm ghost" onClick={() => setManual((v) => !v)}>

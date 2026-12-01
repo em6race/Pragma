@@ -49,6 +49,8 @@ export interface SessionDeps {
   outcome?(providerId: string, model: string, ok: boolean): void
   /** Lets the phrase being spoken right now reach a pause and be transcribed; the wait is bounded. */
   settleSpeech?(sources: Source[]): SpeechWait
+  /** Optional screen + OCR context hook when screenAwareDefense is enabled. */
+  captureAutoScreen?(): Promise<{ image: ChatImage | null; ocrText: string | null } | null>
 }
 
 interface Inflight {
@@ -688,6 +690,18 @@ export class SessionManager {
       onFirstToken?.()
       return
     }
+    let resolvedScreen = screen
+    if (!resolvedScreen && s.screenAwareDefense && this.d.captureAutoScreen && kind === 'say') {
+      try {
+        const autoScreen = await this.d.captureAutoScreen()
+        if (!this.board.isActive(q.questionId, q.revision)) return
+        if (autoScreen && (autoScreen.image || autoScreen.ocrText)) {
+          resolvedScreen = { task: 'review', withCode: true, codeLang: '', image: autoScreen.image, ocrText: autoScreen.ocrText }
+        }
+      } catch {
+        // Screen auto-capture failure must not block the spoken/text answer path
+      }
+    }
     const windowStart = q.endMs - s.contextWindowMin * 60_000
     const knowledge: Chunk[] = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, 6) : []
     const prompt = buildPrompt({
@@ -702,8 +716,14 @@ export class SessionManager {
         .slice(-8)
         .map((h) => h.text),
       knowledge,
-      screen: screen
-        ? { task: screen.task, withCode: screen.withCode, codeLang: screen.codeLang, ocrText: screen.ocrText ?? undefined, image: screen.image ?? undefined }
+      screen: resolvedScreen
+        ? {
+            task: resolvedScreen.task,
+            withCode: resolvedScreen.withCode,
+            codeLang: resolvedScreen.codeLang,
+            ocrText: resolvedScreen.ocrText ?? undefined,
+            image: resolvedScreen.image ?? undefined
+          }
         : undefined
     })
     base.promptPreset = prompt.preset

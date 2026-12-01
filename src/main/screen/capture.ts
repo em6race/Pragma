@@ -1,0 +1,89 @@
+import { t, tk } from '@shared/i18n'
+import { screen } from 'electron'
+import type { ChatImage } from '@shared/types'
+import { screenSources } from '../media/permissions'
+import type { ProviderRegistry } from '../providers/registry'
+import type { Ocr } from '../screen/ocr'
+import type { SettingsStore } from '../storage/settings'
+import { displayProtectionSupported } from '../windows/windows'
+
+export const SCREEN_DENIED = tk('Снимки экрана выключены — разрешите их в «Настройки → Приватность»')
+
+export interface CaptureContext {
+  settings: () => ReturnType<SettingsStore['get']>
+  overlay: () => Electron.BrowserWindow | null
+  registry: ProviderRegistry
+  ocr: Ocr
+  notice: (msg: string) => void
+}
+
+/** Captures the active display near the cursor and downscales oversized frames. */
+export async function captureDisplayPng(ctx: Pick<CaptureContext, 'settings' | 'overlay' | 'notice'>): Promise<{ png: Buffer; image: ChatImage } | null> {
+  if (!ctx.settings().consent.screen) {
+    ctx.notice(t(SCREEN_DENIED))
+    return null
+  }
+  const cursor = screen.getCursorScreenPoint()
+  const display = screen.getDisplayNearestPoint(cursor)
+  const ov = ctx.overlay()
+  const overlayWasVisible = !!ov?.isVisible()
+  const protectedOverlay = ctx.settings().overlay.protect && displayProtectionSupported() && process.platform !== 'darwin'
+  if (overlayWasVisible && !protectedOverlay) ov!.hide()
+  try {
+    const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
+    const sources = await screenSources({ types: ['screen'], thumbnailSize: size })
+    const src = sources.find((x) => x.display_id === String(display.id)) ?? sources[0]
+    if (!src) throw new Error(t('Не удалось получить изображение экрана'))
+    let img = src.thumbnail
+    const { width } = img.getSize()
+    if (width > 1600) img = img.resize({ width: 1600, quality: 'best' })
+    const png = img.toPNG()
+    return { png, image: { mime: 'image/png', base64: png.toString('base64') } }
+  } catch (e) {
+    ctx.notice(e instanceof Error ? e.message : String(e))
+    return null
+  } finally {
+    if (overlayWasVisible && !protectedOverlay) ov?.showInactive()
+  }
+}
+
+/** Sends image to vision model if available, falling back cleanly to local OCR text. */
+export async function dispatchScreenImage(
+  png: Buffer,
+  ctx: Pick<CaptureContext, 'settings' | 'registry' | 'ocr' | 'notice'>,
+  send: (image: ChatImage | null, ocrText: string | null) => Promise<void> | void
+): Promise<void> {
+  const st = ctx.settings()
+  const target = ctx.registry.resolve('vision', st)
+  const visionKnownBad = target ? ctx.registry.visionOk.get(`${target.cfg.id}/${target.model}`) === false : true
+  if (target && !visionKnownBad) {
+    await send({ mime: 'image/png', base64: png.toString('base64') }, null)
+    return
+  }
+  try {
+    ctx.notice(t('Модель без vision — использован локальный OCR (качество зависит от чёткости текста)'))
+    const text = await ctx.ocr.recognize(png)
+    await send(null, text || t('(OCR не нашёл текста)'))
+  } catch (e) {
+    ctx.notice(t('Снимок не отправлен: {v}', { v: e instanceof Error ? e.message : String(e) }))
+  }
+}
+
+/** Auto-capture helper when screenAwareDefense is enabled for voice questions. */
+export async function captureAutoScreenContext(
+  ctx: CaptureContext
+): Promise<{ image: ChatImage | null; ocrText: string | null } | null> {
+  const snap = await captureDisplayPng(ctx)
+  if (!snap) return null
+  const st = ctx.settings()
+  const quick = ctx.registry.resolve('quick_answer', st)
+  const quickVisionConfirmed = quick ? ctx.registry.visionOk.get(`${quick.cfg.id}/${quick.model}`) === true : false
+  if (quickVisionConfirmed) return { image: snap.image, ocrText: null }
+  if (!ctx.ocr.installed()) return null
+  try {
+    const text = await ctx.ocr.recognize(snap.png)
+    return text.trim() ? { image: null, ocrText: text } : null
+  } catch {
+    return null
+  }
+}

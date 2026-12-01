@@ -1776,5 +1776,10 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Состояние: {state}': ['State: {state}', 'Стан: {state}', '状态：{state}'],
   'Аудио: {audio}': ['Audio: {audio}', 'Аудіо: {audio}', '音频：{audio}'],
   слушает: ['listening', 'слухає', '正在聆听'],
-  'Профиль: {profile}': ['Profile: {profile}', 'Профіль: {profile}', '档案：{profile}']
+  'Профиль: {profile}': ['Profile: {profile}', 'Профіль: {profile}', '档案：{profile}'],
+  'Указанный путь не является папкой': [
+    'Selected path is not a folder',
+    'Вказаний шлях не є папкою',
+    '所选路径不是文件夹'
+  ]
 }

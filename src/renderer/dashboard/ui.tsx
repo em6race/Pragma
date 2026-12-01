@@ -1,16 +1,31 @@
 import { locale, t, UI_LANG_NAMES, UI_LANGS } from '@shared/i18n'
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { ComponentStatus, UiLang } from '@shared/types'
 import { newIssueUrl } from '@shared/links'
 import { api } from '../lib/api'
 
 export function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: ReactNode; hint?: ReactNode }) {
+  const labelId = useId()
+  const hintId = useId()
   return (
     <div className="row" style={{ alignItems: 'flex-start' }}>
-      <button type="button" role="switch" aria-checked={on} className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)} style={{ marginTop: 2 }} />
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-labelledby={labelId}
+        aria-describedby={hint ? hintId : undefined}
+        className={`toggle ${on ? 'on' : ''}`}
+        onClick={() => onChange(!on)}
+        style={{ marginTop: 2 }}
+      />
       <div className="grow">
-        <div>{label}</div>
-        {hint && <div className="small muted">{hint}</div>}
+        <div id={labelId}>{label}</div>
+        {hint && (
+          <div id={hintId} className="small muted">
+            {hint}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -26,9 +26,14 @@ export function SettingsPage({ ctx, snap, asr, tab }: { ctx: Ctx; snap: AppSnaps
   return (
     <div className="page col" style={{ gap: 16 }}>
       <h1>{t('Настройки')}</h1>
-      <nav className="tabs">
+      <nav className="tabs" aria-label={t('Настройки')}>
         {TABS.map(([id, label]) => (
-          <button key={id} className={cur === id ? 'on' : ''} onClick={() => setCur(id)}>
+          <button
+            key={id}
+            className={cur === id ? 'on' : ''}
+            aria-current={cur === id ? 'page' : undefined}
+            onClick={() => setCur(id)}
+          >
             {t(label)}
           </button>
         ))}
@@ -126,11 +131,12 @@ function TelegramTab({ ctx }: { ctx: Ctx }) {
         </label>
         <div className="col" style={{ gap: 8 }}>
           <div className="row">
-            <span className="small">{t('Токен бота (@BotFather)')}</span>
+            <label className="small" htmlFor="tg-token-input">{t('Токен бота (@BotFather)')}</label>
             {st?.hasToken && <span className="chip">{isMac ? t('ключ зашифрован') : t('ключ в DPAPI')}</span>}
           </div>
           <div className="row">
             <input
+              id="tg-token-input"
               type="password"
               className="input grow"
               placeholder={st?.hasToken ? t('•••••••• (оставьте пустым, чтобы не менять)') : '123456:ABC-DEF…'}
@@ -143,9 +149,10 @@ function TelegramTab({ ctx }: { ctx: Ctx }) {
           </div>
         </div>
         <div className="col" style={{ gap: 8 }}>
-          <span className="small">{t('Ваш Chat ID (принимаются сообщения только из этого чата)')}</span>
+          <label className="small" htmlFor="tg-chat-id">{t('Ваш Chat ID (принимаются сообщения только из этого чата)')}</label>
           <div className="row wrap">
             <input
+              id="tg-chat-id"
               className="input"
               style={{ width: 220 }}
               placeholder="123456789"
@@ -163,7 +170,11 @@ function TelegramTab({ ctx }: { ctx: Ctx }) {
             </button>
           </div>
         </div>
-        {msg && <div className={`banner small ${msg.ok ? 'ok' : 'error'}`}>{msg.text}</div>}
+        {msg && (
+          <div className={`banner small ${msg.ok ? 'ok' : 'error'}`} role={msg.ok ? 'status' : 'alert'} aria-live="polite">
+            {msg.text}
+          </div>
+        )}
       </Section>
     </div>
   )

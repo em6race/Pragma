@@ -23,7 +23,6 @@ import type {
   AnswerKind,
   AppSnapshot,
   AsrInstallResult,
-  ChatImage,
   DeepPartial,
   KnowledgeDoc,
   Lang,
@@ -61,6 +60,7 @@ import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
 import { qaDataDir } from './qaData'
 import { Ocr } from './screen/ocr'
+import { captureAutoScreenContext, captureDisplayPng, dispatchScreenImage, SCREEN_DENIED } from './screen/capture'
 import { msgStatus, SessionManager } from './session/manager'
 import { SpeechSettler } from './session/settle'
 import { Db } from './storage/db'
@@ -430,51 +430,23 @@ function panic(): void {
   }
 }
 
-async function captureDisplayPng(): Promise<{ png: Buffer; image: ChatImage } | null> {
-  if (!s().consent.screen) {
-    sessionMgr.notice(t(SCREEN_DENIED))
-    return null
-  }
-  const cursor = screen.getCursorScreenPoint()
-  const display = screen.getDisplayNearestPoint(cursor)
-  const overlayWasVisible = !!overlay?.isVisible()
-  const protectedOverlay = s().overlay.protect && displayProtectionSupported() && process.platform !== 'darwin'
-  if (overlayWasVisible && !protectedOverlay) overlay!.hide()
-  try {
-    const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
-    const sources = await screenSources({ types: ['screen'], thumbnailSize: size })
-    const src = sources.find((x) => x.display_id === String(display.id)) ?? sources[0]
-    if (!src) throw new Error(t('Не удалось получить изображение экрана'))
-    let img = src.thumbnail
-    const { width } = img.getSize()
-    if (width > 1600) img = img.resize({ width: 1600, quality: 'best' })
-    const png = img.toPNG()
-    return { png, image: { mime: 'image/png', base64: png.toString('base64') } }
-  } catch (e) {
-    sessionMgr.notice(e instanceof Error ? e.message : String(e))
-    return null
-  } finally {
-    if (overlayWasVisible && !protectedOverlay) overlay?.showInactive()
+function screenCtx() {
+  return {
+    settings: s,
+    overlay: () => overlay,
+    registry,
+    ocr,
+    notice: (msg: string) => sessionMgr.notice(msg)
   }
 }
 
 async function captureAndAnswerWithScreen(questionText?: string, trigger: QuestionTrigger = 'voice_screen'): Promise<void> {
   if (!sessionMgr.active) startSession('practice')
-  const snap = await captureDisplayPng()
+  const snap = await captureDisplayPng(screenCtx())
   if (!snap) return
-  const target = registry.resolve('vision', s())
-  const visionKnownBad = target ? registry.visionOk.get(`${target.cfg.id}/${target.model}`) === false : true
-  if (target && !visionKnownBad) {
-    sessionMgr.answerWithScreen(snap.image, null, questionText, trigger)
-    return
-  }
-  try {
-    sessionMgr.notice(t('Модель без vision — использован локальный OCR (качество зависит от чёткости текста)'))
-    const text = await ocr.recognize(snap.png)
-    sessionMgr.answerWithScreen(null, text || t('(OCR не нашёл текста)'), questionText, trigger)
-  } catch (e) {
-    sessionMgr.notice(t('Снимок не отправлен: {v}', { v: e instanceof Error ? e.message : String(e) }))
-  }
+  await dispatchScreenImage(snap.png, screenCtx(), (img, ocrText) => {
+    sessionMgr.answerWithScreen(img, ocrText, questionText, trigger)
+  })
 }
 
 async function voiceAndScreen(): Promise<void> {
@@ -483,21 +455,11 @@ async function voiceAndScreen(): Promise<void> {
 
 async function quickSnapScreen(): Promise<void> {
   if (!sessionMgr.active) startSession('practice')
-  const snap = await captureDisplayPng()
+  const snap = await captureDisplayPng(screenCtx())
   if (!snap) return
-  const target = registry.resolve('vision', s())
-  const visionKnownBad = target ? registry.visionOk.get(`${target.cfg.id}/${target.model}`) === false : true
-  if (target && !visionKnownBad) {
-    await sessionMgr.screen(snap.image, null, 'review', true, '')
-    return
-  }
-  try {
-    sessionMgr.notice(t('Модель без vision — использован локальный OCR (качество зависит от чёткости текста)'))
-    const text = await ocr.recognize(snap.png)
-    await sessionMgr.screen(null, text || t('(OCR не нашёл текста)'), 'review', true, '')
-  } catch (e) {
-    sessionMgr.notice(t('Снимок не отправлен: {v}', { v: e instanceof Error ? e.message : String(e) }))
-  }
+  await dispatchScreenImage(snap.png, screenCtx(), async (img, ocrText) => {
+    await sessionMgr.screen(img, ocrText, 'review', true, '')
+  })
 }
 
 const SHORTCUT_ACTIONS: Record<ShortcutAction, () => void> = {
@@ -556,8 +518,6 @@ function registerShortcuts(): void {
   if (shortcutConflicts.length) log('shortcut_conflicts', shortcutConflicts)
 }
 
-const SCREEN_DENIED = tk('Снимки экрана выключены — разрешите их в «Настройки → Приватность»')
-
 async function beginRegion(): Promise<void> {
   if (picker) return
   if (!s().consent.screen) {
@@ -609,19 +569,9 @@ async function submitRegion(pngBase64: string, task: ScreenTask, withCode: boole
   const { width } = img.getSize()
   if (width > 1600) img = img.resize({ width: 1600, quality: 'best' })
   const png = img.toPNG()
-  const target = registry.resolve('vision', s())
-  const visionKnownBad = target ? registry.visionOk.get(`${target.cfg.id}/${target.model}`) === false : true
-  if (target && !visionKnownBad) {
-    await sessionMgr.screen({ mime: 'image/png', base64: png.toString('base64') }, null, task, withCode, codeLang)
-    return
-  }
-  try {
-    sessionMgr.notice(t('Модель без vision — использован локальный OCR (качество зависит от чёткости текста)'))
-    const text = await ocr.recognize(png)
-    await sessionMgr.screen(null, text || t('(OCR не нашёл текста)'), task, withCode, codeLang)
-  } catch (e) {
-    sessionMgr.notice(t('Снимок не отправлен: {v}', { v: e instanceof Error ? e.message : String(e) }))
-  }
+  await dispatchScreenImage(png, screenCtx(), async (image, ocrText) => {
+    await sessionMgr.screen(image, ocrText, task, withCode, codeLang)
+  })
 }
 
 function outgoingPreview(): OutgoingPreview {
@@ -907,7 +857,10 @@ function registerIpc(): void {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
   })
   handle('km:profiles:reindexCode', (profileId: string, dirPath: string) => {
-    const res = scanProjectDir(dirPath)
+    if (typeof profileId !== 'string' || !profileId.trim()) throw new Error('Invalid profileId')
+    if (typeof dirPath !== 'string' || !dirPath.trim()) throw new Error('Invalid dirPath')
+    const cleanDir = dirPath.trim()
+    const res = scanProjectDir(cleanDir)
     const docs = res.docs.map((d) => ({
       id: randomUUID(),
       name: d.name,
@@ -922,7 +875,7 @@ function registerIpc(): void {
     }))
     db.replaceDocsByKind(profileId, 'code', docs)
     const prof = db.listProfiles().find((p) => p.id === profileId)
-    if (prof && prof.projectDir !== dirPath) db.upsertProfile({ ...prof, projectDir: dirPath })
+    if (prof && prof.projectDir !== cleanDir) db.upsertProfile({ ...prof, projectDir: cleanDir })
     if (res.vocab.length) {
       const merged = [...new Set([...s().asr.vocabulary, ...res.vocab])].slice(0, 60)
       settings.patch({ asr: { vocabulary: merged } })
@@ -931,6 +884,7 @@ function registerIpc(): void {
     }
     sessionMgr.reloadKnowledge()
     const totalChunks = docs.reduce((sum, d) => sum + d.chunks.length, 0)
+    log('code_reindexed', { profileId, files: docs.length, chunks: totalChunks, vocabCount: res.vocab.length })
     return { files: docs.length, chunks: totalChunks, vocabCount: res.vocab.length }
   })
   handle('km:knowledge:list', (profileId: string) => db.listDocs(profileId))
@@ -973,6 +927,7 @@ function registerIpc(): void {
     enabled: s().telegram.enabled
   }))
   handle('km:telegram:saveToken', (token: string) => {
+    if (typeof token !== 'string') throw new Error('Invalid token')
     const clean = token.trim()
     const prev = secrets.get(TELEGRAM_TOKEN_SECRET)
     if (prev) unregisterSecret(prev)
@@ -983,6 +938,7 @@ function registerIpc(): void {
       secrets.delete(TELEGRAM_TOKEN_SECRET)
     }
     telegramBridge?.refresh()
+    log('telegram_token_updated', { hasToken: !!clean })
     return { hasToken: !!clean }
   })
   handle('km:telegram:autodetect', async (candidateToken?: string) => {
@@ -1125,6 +1081,7 @@ app.whenReady().then(() => {
     emit,
     log,
     settleSpeech: (sources) => settler.settle(sources),
+    captureAutoScreen: () => captureAutoScreenContext(screenCtx()),
     outcome: (providerId, model, ok) => {
       const key = `${providerId}/${model}`
       if (registry.textOk.get(key) === ok) return

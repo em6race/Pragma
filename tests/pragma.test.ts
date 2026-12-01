@@ -1,14 +1,18 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { BudgetManager } from '../src/main/budget/budget'
 import { htmlToText, scanProjectDir } from '../src/main/context/importers'
 import { buildPrompt, detectLang } from '../src/main/context/prompt'
 import { Bm25Index, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
+import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { classify } from '../src/main/session/detector'
-import { DEFAULT_SETTINGS } from '../src/main/storage/settings'
+import { SessionManager, type ResolvedTarget } from '../src/main/session/manager'
+import { Db } from '../src/main/storage/db'
+import { DEFAULT_SETTINGS, deepMerge } from '../src/main/storage/settings'
 import { chunkTelegramMessage, TelegramBridge, type FetchLike } from '../src/main/telegram/bridge'
-import type { Profile, QuestionEvent } from '../src/shared/types'
+import type { ChatRequest, Profile, ProviderConfig, QuestionEvent, StreamChunk } from '../src/shared/types'
 
 describe('Pragma defense & mentorship features', () => {
   let root: string
@@ -323,5 +327,226 @@ describe('TelegramBridge remote & messaging', () => {
       '42'
     )
     expect(askPhotos).toEqual([{ caption: 'Що не так на 123 строці?', mime: 'image/png' }])
+  })
+
+  it('rejects path-traversal or oversized Telegram files and redacts tokens in logs', async () => {
+    const token = '999999:SUPER_SECRET_BOT_TOKEN'
+    const logs: string[] = []
+    let mode: 'traversal' | 'oversized' | 'leak' = 'traversal'
+    const fetchMock: FetchLike = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const method = url.split('/').pop() ?? ''
+      if (mode === 'leak' && method === 'sendMessage') {
+        throw new Error(`network failure at https://api.telegram.org/bot${token}/sendMessage`)
+      }
+      if (method === 'getFile') {
+        if (mode === 'traversal') return new Response(JSON.stringify({ ok: true, result: { file_path: '../etc/passwd' } }))
+        return new Response(JSON.stringify({ ok: true, result: { file_path: 'photos/big.png', file_size: 9 * 1024 * 1024 } }))
+      }
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }))
+    }
+    const onAskPhoto = vi.fn()
+    const settings = { ...DEFAULT_SETTINGS, outputMode: 'both' as const, telegram: { enabled: true, chatId: '42' } }
+    const bridge = new TelegramBridge({
+      fetch: fetchMock,
+      getToken: () => token,
+      getSettings: () => settings,
+      getSnapshot: () => ({
+        sessionId: 's1',
+        mode: 'live',
+        state: 'listening',
+        listening: true,
+        pausedAt: null,
+        activeQuestion: null,
+        candidates: [],
+        waiting: [],
+        recentQuestions: [],
+        segments: [],
+        partial: {},
+        answers: {},
+        levels: { user: 0, remote: 0 },
+        answerPending: false,
+        budgetBlocked: null,
+        cost: { usd: 0, requests: 0, unknownPriced: 0 },
+        status: {
+          mic: { state: 'off', label: '' },
+          system: { state: 'ok', label: '' },
+          asr: { state: 'ok', label: '' },
+          llm: { state: 'ok', label: '' },
+          vision: { state: 'ok', label: '' },
+          overlay: { state: 'ok', label: '' },
+          protection: { state: 'ok', label: '' },
+          network: { state: 'ok', label: '' }
+        },
+        notice: null
+      }),
+      getProfiles: () => [],
+      setProfile: vi.fn(),
+      onAnswerNow: vi.fn(),
+      onVoiceScreen: vi.fn(),
+      onScreenCapture: vi.fn(),
+      onTogglePause: vi.fn(),
+      onPanicStop: vi.fn(),
+      onAskText: vi.fn(() => null),
+      onAskPhoto: onAskPhoto as unknown as (image: { mime: string; base64: string }, caption: string) => Promise<QuestionEvent | null>,
+      onExpand: vi.fn(),
+      onCancel: vi.fn(),
+      log: (event, data) => logs.push(JSON.stringify({ event, data }))
+    })
+
+    await bridge.handleUpdate(
+      { update_id: 1, message: { message_id: 10, chat: { id: 42 }, photo: [{ file_id: 'f1', width: 10, height: 10 }] } },
+      token,
+      '42'
+    )
+    mode = 'oversized'
+    await bridge.handleUpdate(
+      { update_id: 2, message: { message_id: 11, chat: { id: 42 }, photo: [{ file_id: 'f2', width: 10, height: 10 }] } },
+      token,
+      '42'
+    )
+    expect(onAskPhoto).not.toHaveBeenCalled()
+
+    mode = 'leak'
+    bridge.onAnswerEvent(
+      {
+        sessionId: 's1',
+        questionId: 'q-leak',
+        revision: 1,
+        answerId: 'a-leak',
+        kind: 'say',
+        text: 'hello',
+        status: 'done',
+        provider: 'p1',
+        model: 'm1',
+        promptPreset: 'general',
+        firstTokenMs: 10,
+        latencyMs: 20,
+        usage: null,
+        usageCostUsd: null,
+        error: null
+      },
+      { text: 'q', trigger: 'telegram' }
+    )
+    await new Promise((r) => setTimeout(r, 30))
+    expect(logs.join('\n')).not.toContain(token)
+  })
+})
+
+describe('Security & ScreenAwareDefense hardening', () => {
+  it('strips svg/template noise, validates project directory, and skips symlinks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pragma-sec-'))
+    try {
+      const targetFile = join(dir, 'main.c')
+      writeFileSync(targetFile, 'int main(void) { return 0; }\n', 'utf8')
+      expect(() => scanProjectDir(targetFile)).toThrow()
+
+      const cleaned = htmlToText('<svg><script>bad()</script></svg><template>secret</template><p>Value &#65; &amp; &#x42;</p>')
+      expect(cleaned).toContain('Value A & B')
+      expect(cleaned).not.toContain('bad()')
+      expect(cleaned).not.toContain('secret')
+
+      try {
+        symlinkSync(targetFile, join(dir, 'link.c'))
+        const res = scanProjectDir(dir)
+        expect(res.docs.some((d) => d.name.includes('link.c'))).toBe(false)
+      } catch (e) {
+        // Non-admin Windows hosts disallow creating symlinks (EPERM)
+        if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('attaches auto screen OCR when screenAwareDefense is enabled and skips it when disabled', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pragma-screen-'))
+    const calls: ChatRequest[] = []
+    const adapter: ProviderAdapter = {
+      async listModels() {
+        return []
+      },
+      async *stream(req): AsyncIterable<StreamChunk> {
+        calls.push(req)
+        yield { type: 'text', text: 'ready' }
+        yield { type: 'usage', inputTokens: 5, outputTokens: 2 }
+      }
+    }
+    const cfg: ProviderConfig = {
+      id: 'p',
+      label: 'Fake',
+      preset: 'custom',
+      protocol: 'openai',
+      baseUrl: 'http://127.0.0.1:1',
+      hasKey: false,
+      allowFallback: false,
+      timeoutMs: 5000
+    }
+    const target: ResolvedTarget = { cfg, model: 'm', adapter, isLocal: true }
+    const profile: Profile = { id: 'default', name: 'OS', preset: 'defense_code', style: 'natural', notes: '' }
+    const settings = deepMerge(DEFAULT_SETTINGS, { screenAwareDefense: true, autoAnswer: false })
+    const db = new Db(join(dir, 'k.db'))
+    let n = 0
+    const captureAutoScreen = vi.fn(async () => ({ image: null, ocrText: 'worker.c line 123 fork()' }))
+    const mgr = new SessionManager({
+      settings: () => settings,
+      db,
+      profile: () => profile,
+      resolve: () => target,
+      fallback: () => null,
+      budget: new BudgetManager(settings.budget, {}, { now: Date.now, spentTodayBefore: () => 0 }),
+      newId: () => `id${++n}`,
+      now: Date.now,
+      emit: () => {},
+      log: () => {},
+      captureAutoScreen
+    })
+
+    try {
+      mgr.start({ mode: 'live' })
+      mgr.onSegment({
+        sessionId: mgr.snap.sessionId!,
+        segmentId: 'seg-1',
+        source: 'remote',
+        startMs: 0,
+        endMs: 1200,
+        text: 'Що робить цей код?',
+        isFinal: true,
+        lang: 'uk'
+      })
+      mgr.answerNow('say', 'hotkey')
+      const t0 = Date.now()
+      while (mgr.snap.answers.say?.status !== 'done') {
+        if (Date.now() - t0 > 2000) throw new Error('timeout waiting for say answer')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(captureAutoScreen).toHaveBeenCalledTimes(1)
+      expect(String(calls[0].messages[calls[0].messages.length - 1].content)).toContain('worker.c line 123 fork()')
+
+      settings.screenAwareDefense = false
+      mgr.onSegment({
+        sessionId: mgr.snap.sessionId!,
+        segmentId: 'seg-2',
+        source: 'remote',
+        startMs: 5000,
+        endMs: 6200,
+        text: 'І наступне питання?',
+        isFinal: true,
+        lang: 'uk'
+      })
+      mgr.answerNow('say', 'hotkey')
+      const t1 = Date.now()
+      while (calls.length < 2) {
+        if (Date.now() - t1 > 2000) throw new Error('timeout waiting for second say answer')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(captureAutoScreen).toHaveBeenCalledTimes(1)
+    } finally {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // Ignore Windows SQLite lock during temp cleanup
+      }
+    }
   })
 })

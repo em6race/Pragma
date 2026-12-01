@@ -105,7 +105,13 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
       <div className="row between">
         <h1>{t('Профиль и документы')}</h1>
         <div className="row">
-          <select className="input" style={{ width: 220 }} value={draft.id} onChange={(e) => void ctx.patch({ activeProfileId: e.target.value })}>
+          <select
+            className="input"
+            aria-label={t('Профиль')}
+            style={{ width: 220 }}
+            value={draft.id}
+            onChange={(e) => void ctx.patch({ activeProfileId: e.target.value })}
+          >
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -170,9 +176,10 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           </label>
         </div>
         <div className="col" style={{ gap: 6 }}>
-          <span className="small">{t('Папка с кодом проекта (индексация строк и модулей)')}</span>
+          <label className="small" htmlFor="pragma-project-dir">{t('Папка с кодом проекта (индексация строк и модулей)')}</label>
           <div className="row wrap">
             <input
+              id="pragma-project-dir"
               className="input grow"
               value={draft.projectDir ?? ''}
               onChange={(e) => setDraft({ ...draft, projectDir: e.target.value })}
@@ -191,7 +198,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
               {indexing ? t('Индексирую…') : t('Проиндексировать код')}
             </button>
           </div>
-          {indexInfo && <div className="small muted">{indexInfo}</div>}
+          {indexInfo && <div className="small muted" role="status" aria-live="polite">{indexInfo}</div>}
         </div>
         <Toggle
           on={draft.bilingualUa ?? ctx.settings.bilingualUaHint}
@@ -255,13 +262,14 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           {t('PDF, DOCX, HTML (Moodle), TXT, MD. Текст извлекается и индексируется на этом компьютере. В ответ попадают только подходящие к вопросу фрагменты и строки кода.')}
         </div>
         <ErrorText text={err} />
-        {warn && <div className="banner warn small">{warn}</div>}
+        {warn && <div className="banner warn small" role="status" aria-live="polite">{warn}</div>}
         {paste && (
           <div className="col">
             <div className="row">
               <select
                 className="input"
                 style={{ width: 200 }}
+                aria-label={t('Вставить текст')}
                 value={paste.kind}
                 onChange={(e) => setPaste({ ...paste, kind: e.target.value as KnowledgeDoc['kind'] })}
               >

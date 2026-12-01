@@ -1,5 +1,5 @@
 import { t } from '@shared/i18n'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, relative } from 'node:path'
 import type { ExtractFailure, ExtractJob, ExtractResult } from './extract'
@@ -98,16 +98,18 @@ export async function readDocument(filePath: string, extract: Extract): Promise<
 
 export function htmlToText(html: string): string {
   const cleaned = html
-    .replace(/<(script|style|noscript|nav|header|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|noscript|svg|template|nav|header|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6]|pre|blockquote|section|article|main)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
+    .replace(/&#(\d{1,6});/g, (_, d) => String.fromCodePoint(Math.min(0x10ffff, Number(d))))
+    .replace(/&#x([0-9a-f]{1,5});/gi, (_, h) => String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16))))
     .replace(/&nbsp;/gi, ' ')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
   return cleaned
     .split('\n')
     .map((l) => l.replace(/[ \t]+/g, ' ').trim())
@@ -116,6 +118,8 @@ export function htmlToText(html: string): string {
 }
 
 export function scanProjectDir(dirPath: string, maxFiles = 120): { docs: ProjectDocImport[]; vocab: string[] } {
+  const rootStat = statSync(dirPath)
+  if (!rootStat.isDirectory()) throw new Error(t('Указанный путь не является папкой'))
   const docs: ProjectDocImport[] = []
   const files: string[] = []
   const walk = (dir: string) => {
@@ -129,12 +133,14 @@ export function scanProjectDir(dirPath: string, maxFiles = 120): { docs: Project
     for (const name of entries) {
       if (files.length >= maxFiles) break
       const full = join(dir, name)
-      let st: ReturnType<typeof statSync>
+      let st: ReturnType<typeof lstatSync>
       try {
-        st = statSync(full)
+        // Use lstat so symlinks never escape dirPath or form directory cycles.
+        st = lstatSync(full)
       } catch {
         continue
       }
+      if (st.isSymbolicLink()) continue
       if (st.isDirectory()) {
         if (!IGNORE_DIRS.has(name) && !name.startsWith('.')) walk(full)
         continue
@@ -146,13 +152,17 @@ export function scanProjectDir(dirPath: string, maxFiles = 120): { docs: Project
   walk(dirPath)
 
   const vocabSet = new Set<string>()
+  let totalChars = 0
   for (const full of files) {
+    if (totalChars >= MAX_CHARS) break
     let raw = ''
     try {
       raw = readFileSync(full, 'utf8')
     } catch {
       continue
     }
+    if (totalChars + raw.length > MAX_CHARS) raw = raw.slice(0, MAX_CHARS - totalChars)
+    totalChars += raw.length
     const rel = relative(dirPath, full).replace(/\\/g, '/')
     const lines = raw.replace(/\r/g, '').split('\n')
     const chunks: ProjectDocImport['chunks'] = []

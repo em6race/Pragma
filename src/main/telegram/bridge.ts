@@ -12,6 +12,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 const API_ROOT = 'https://api.telegram.org'
 const STREAM_EDIT_INTERVAL_MS = 1100
+const MAX_TG_IMAGE_BYTES = 8 * 1024 * 1024
+const MAX_TG_TEXT_CHARS = 8000
+const MAX_PENDING_REPLIES = 100
 
 const BTN_ANSWER = tk('⚡ Ответить сейчас')
 const BTN_VS = tk('👁 Голос+Экран')
@@ -33,16 +36,6 @@ export function phoneRemoteKeyboard() {
     resize_keyboard: true,
     is_persistent: true
   }
-}
-
-export const PHONE_REMOTE_KEYBOARD = {
-  keyboard: [
-    [{ text: BTN_ANSWER }, { text: BTN_VS }, { text: BTN_SCREEN }],
-    [{ text: BTN_PROFILE }, { text: BTN_MODEL }, { text: BTN_PAUSE }],
-    [{ text: BTN_STATUS }, { text: BTN_STOP }]
-  ],
-  resize_keyboard: true,
-  is_persistent: true
 }
 
 function isBtn(raw: string, key: string, cmd: string): boolean {
@@ -95,6 +88,12 @@ interface TgResponse<T> {
   ok: boolean
   result?: T
   description?: string
+  parameters?: { retry_after?: number }
+}
+
+function redactToken(text: string, token: string): string {
+  const clean = text.replace(/bot\d{6,12}:[A-Za-z0-9_-]{20,}/g, 'bot[secret]')
+  return token ? clean.split(token).join('[secret]') : clean
 }
 
 async function callTg<T>(
@@ -105,11 +104,12 @@ async function callTg<T>(
   signal?: AbortSignal
 ): Promise<TgResponse<T>> {
   const url = `${API_ROOT}/bot${token}/${method}`
+  const ownSignal = signal ?? AbortSignal.timeout(method === 'getUpdates' ? 35_000 : 15_000)
   const res = await fetchFn(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body ?? {}),
-    signal
+    signal: ownSignal
   })
   return (await res.json()) as TgResponse<T>
 }
@@ -165,9 +165,9 @@ export async function sendTestMessage(
       text: 'Pragma: Telegram remote connected successfully.',
       reply_markup: phoneRemoteKeyboard()
     })
-    return res.ok ? { ok: true } : { ok: false, error: res.description ?? 'Failed to send test message' }
+    return res.ok ? { ok: true } : { ok: false, error: redactToken(res.description ?? 'Failed to send test message', cleanToken) }
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    return { ok: false, error: redactToken(e instanceof Error ? e.message : String(e), cleanToken) }
   }
 }
 
@@ -176,12 +176,19 @@ export async function downloadFileBytes(
   fileId: string,
   fetchFn: FetchLike = globalThis.fetch
 ): Promise<ChatImage | null> {
-  const info = await callTg<{ file_path?: string }>(fetchFn, token, 'getFile', { file_id: fileId })
+  const info = await callTg<{ file_path?: string; file_size?: number }>(fetchFn, token, 'getFile', { file_id: fileId })
   const filePath = info.result?.file_path
   if (!info.ok || !filePath) return null
-  const res = await fetchFn(`${API_ROOT}/file/bot${token}/${filePath}`)
+  if (filePath.includes('..') || filePath.startsWith('/') || !/^[A-Za-z0-9_.\-/]{1,300}$/.test(filePath)) return null
+  if (info.result?.file_size && info.result.file_size > MAX_TG_IMAGE_BYTES) return null
+
+  const res = await fetchFn(`${API_ROOT}/file/bot${token}/${filePath}`, { signal: AbortSignal.timeout(15_000) })
   if (!res.ok) return null
-  const buf = Buffer.from(await res.arrayBuffer())
+  const contentLen = Number(res.headers.get('content-length') ?? '0')
+  if (Number.isFinite(contentLen) && contentLen > MAX_TG_IMAGE_BYTES) return null
+  const rawBuf = await res.arrayBuffer()
+  if (rawBuf.byteLength === 0 || rawBuf.byteLength > MAX_TG_IMAGE_BYTES) return null
+  const buf = Buffer.from(rawBuf)
   const mime = filePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg'
   return { mime, base64: buf.toString('base64') }
 }
@@ -369,7 +376,7 @@ export class TelegramBridge {
           if (res.ok && res.result?.message_id) slot.messageIds[i] = res.result.message_id
         }
       } catch (e) {
-        this.d.log('tg_send_error', { error: e instanceof Error ? e.message : String(e) })
+        this.d.log('tg_send_error', { error: redactToken(e instanceof Error ? e.message : String(e), token) })
       }
     }
   }
@@ -400,8 +407,9 @@ export class TelegramBridge {
           this.pollCtrl.signal
         )
         if (!res.ok) {
-          this.d.log('tg_poll_fail', { description: res.description })
-          await new Promise((r) => setTimeout(r, 2500))
+          this.d.log('tg_poll_fail', { description: redactToken(res.description ?? '', cfg.token) })
+          const waitSec = Math.min(60, Math.max(2, Number(res.parameters?.retry_after ?? 3)))
+          await new Promise((r) => setTimeout(r, waitSec * 1000))
           continue
         }
         for (const u of res.result ?? []) {
@@ -410,10 +418,18 @@ export class TelegramBridge {
         }
       } catch (e) {
         if (!this.pollActive) return
-        const msg = e instanceof Error ? e.message : String(e)
+        const msg = redactToken(e instanceof Error ? e.message : String(e), cfg.token)
         if (!/abort/i.test(msg)) this.d.log('tg_poll_err', { msg })
         await new Promise((r) => setTimeout(r, 1500))
       }
+    }
+  }
+
+  private rememberReply(questionId: string, messageId: number): void {
+    this.pendingReplyByQuestion.set(questionId, messageId)
+    if (this.pendingReplyByQuestion.size > MAX_PENDING_REPLIES) {
+      const oldest = this.pendingReplyByQuestion.keys().next().value
+      if (oldest) this.pendingReplyByQuestion.delete(oldest)
     }
   }
 
@@ -454,15 +470,15 @@ export class TelegramBridge {
         await this.sendPlain(token, chatId, t('⚠ Не удалось загрузить фото из Telegram.'))
         return
       }
-      const replyCtx = msg.reply_to_message?.text || msg.reply_to_message?.caption
-      const baseCaption = msg.caption?.trim() || t('Объясни то, что на изображении.')
+      const replyCtx = (msg.reply_to_message?.text || msg.reply_to_message?.caption || '').slice(0, MAX_TG_TEXT_CHARS)
+      const baseCaption = (msg.caption?.trim() || t('Объясни то, что на изображении.')).slice(0, MAX_TG_TEXT_CHARS)
       const fullPrompt = replyCtx ? `${baseCaption}\n\n${t('[Контекст предыдущего сообщения: {ctx}]', { ctx: replyCtx })}` : baseCaption
       const q = await this.d.onAskPhoto(img, fullPrompt)
-      if (q) this.pendingReplyByQuestion.set(q.questionId, msg.message_id)
+      if (q) this.rememberReply(q.questionId, msg.message_id)
       return
     }
 
-    const raw = msg.text?.trim() ?? ''
+    const raw = (msg.text?.trim() ?? '').slice(0, MAX_TG_TEXT_CHARS)
     if (!raw) return
 
     if (raw === '/start') {
@@ -517,10 +533,10 @@ export class TelegramBridge {
       return
     }
 
-    const replyCtx = msg.reply_to_message?.text || msg.reply_to_message?.caption
+    const replyCtx = (msg.reply_to_message?.text || msg.reply_to_message?.caption || '').slice(0, MAX_TG_TEXT_CHARS)
     const questionText = replyCtx ? `${raw}\n\n${t('[Контекст предыдущего сообщения: {ctx}]', { ctx: replyCtx })}` : raw
     const q = this.d.onAskText(questionText)
-    if (q) this.pendingReplyByQuestion.set(q.questionId, msg.message_id)
+    if (q) this.rememberReply(q.questionId, msg.message_id)
   }
 
   private async sendPlain(token: string, chatId: string, text: string): Promise<void> {

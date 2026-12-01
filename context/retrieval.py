@@ -198,5 +198,14 @@ def retrieve_context(
                 if len(code_hits) >= k_code:
                     break
 
+    if not code_hits:
+        # Overview questions (e.g. "what does this project do?") may have zero BM25 token overlaps;
+        # fall back to the leading chunks of project code so answers stay grounded in real files.
+        for ch in all_chunks:
+            if ch.get("kind") == "code":
+                code_hits.append(ch)
+                if len(code_hits) >= min(3, k_code):
+                    break
+
     doc_hits = [ch for ch, _ in index.search(question, k=k_docs, kinds=("lecture", "assignment", "notes"))]
     return code_hits, doc_hits

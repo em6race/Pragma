@@ -67,7 +67,7 @@ PRESETS: dict[ProviderPreset, PresetInfo] = {
         needs_key=True,
         key_url="https://aistudio.google.com/apikey",
         note="Прямий Gemini API (текст і Vision).",
-        default_models=("gemini-2.5-flash", "gemini-2.5-pro"),
+        default_models=("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.5-pro"),
     ),
     "ollama": PresetInfo(
         label="Ollama (локально)",

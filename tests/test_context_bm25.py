@@ -58,6 +58,9 @@ def test_project_dir_importer_and_line_lookup(tmp_path: Path) -> None:
     assert "120:" in code_hits[0]["text"]
     assert "parse_access_log" in code_hits[0]["section"]
 
+    overview_hits, _ = retrieve_context(idx, chunks, "Vysvetlite účel tohto projektu")
+    assert overview_hits and overview_hits[0]["kind"] == "code"
+
 
 def test_moodle_html_and_docx_importers(tmp_path: Path) -> None:
     html_file = tmp_path / "Cvicenie_3_Steganografia.html"

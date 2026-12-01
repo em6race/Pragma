@@ -935,8 +935,18 @@ class DashboardWindow(QMainWindow):
 
         parts = []
         for k in ("say", "points", "line_breakdown", "screen", "deep"):
-            if k in snap.answers and snap.answers[k].text:
-                parts.append(snap.answers[k].text)
+            ans = snap.answers.get(k)
+            if not ans:
+                continue
+            if ans.text:
+                parts.append(ans.text)
+            elif ans.error_message:
+                parts.append(f"❗ [{k}] {ans.error_message}")
+        notice = snap.budget_blocked or snap.notice
+        if notice and notice not in "\n".join(parts):
+            parts.insert(0, f"⚠ {notice}")
+        if not parts and snap.conv_state == "generating":
+            parts.append("⏳ Генерую відповідь…")
         self._live_answer_view.setPlainText("\n\n".join(parts))
 
     # ------------------------------------------------------------------
@@ -1177,6 +1187,8 @@ class DashboardWindow(QMainWindow):
             )
         self._refresh_providers_view()
         self.update_snapshot(self.ctrl.snapshot())
+        self._prov_test_result.setText(f"✅ Провайдера «{saved.label}» збережено. Перевіряю з’єднання...")
+        self._test_role_connection("quick_answer")
 
     def _remove_selected_provider(self) -> None:
         item = self._prov_list.currentItem()

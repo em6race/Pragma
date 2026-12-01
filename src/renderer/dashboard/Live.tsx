@@ -24,6 +24,7 @@ function Prov({ a }: { a?: AnswerEvent }) {
 export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   const [typed, setTyped] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const tr = useRef<HTMLDivElement>(null)
   const q = snap.activeQuestion
   const a = snap.answers
@@ -41,6 +42,13 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
     if (!typed.trim()) return
     void api.session.askTypedWithScreen(typed)
     setTyped('')
+  }
+  const fullAnswer = [a.screen?.text || a.say?.text, a.points?.text, a.deep?.text].filter(Boolean).join('\n\n')
+  const copyAnswer = () => {
+    if (!fullAnswer) return
+    void api.copy(fullAnswer)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1400)
   }
 
   return (
@@ -180,11 +188,18 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
                     {t('Вопрос')} {q.revision > 1 ? t('· ревизия {revision}', { revision: q.revision }) : ''} ·{' '}
                     {q.source === 'remote' ? t('собеседник') : t('вы')} · {q.kind}
                   </span>
-                  {editing === null ? (
-                    <button className="btn ghost sm" onClick={() => setEditing(q.text)} title={t('Если распознано неверно')}>
-                      {t('Исправить')}
-                    </button>
-                  ) : null}
+                  <span className="row" style={{ gap: 4 }}>
+                    {fullAnswer && (
+                      <button className="btn ghost sm" onClick={copyAnswer}>
+                        {copied ? `✓ ${t('Копировать')}` : t('Копировать')}
+                      </button>
+                    )}
+                    {editing === null && (
+                      <button className="btn ghost sm" onClick={() => setEditing(q.text)} title={t('Если распознано неверно')}>
+                        {t('Исправить')}
+                      </button>
+                    )}
+                  </span>
                 </div>
                 {editing !== null ? (
                   <div className="row">

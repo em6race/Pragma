@@ -46,6 +46,7 @@ export function Overlay() {
   // I set the language during render, not in an effect, so the very first frame is already in the right language.
   if (settings) setLang(settings.uiLang)
   const [tab, setTab] = useState<'answer' | 'code' | 'questions'>('answer')
+  const [copied, setCopied] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const expandedNow = settings?.overlay.expanded ?? false
@@ -94,6 +95,13 @@ export function Overlay() {
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
   const bullets = bulletLines(a.points?.text ?? '')
   const points = bullets.slice(0, expanded ? 5 : 3)
+  const fullAnswer = [say?.text, a.points?.text, deep?.text].filter(Boolean).join('\n\n')
+  const copyAnswer = () => {
+    if (!fullAnswer) return
+    void api.copy(fullAnswer)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1400)
+  }
 
   const candidate = <WaitingCard snap={snap} autoAnswer={settings.autoAnswer} answerKey={settings.shortcuts.answerNow} />
 
@@ -113,6 +121,11 @@ export function Overlay() {
           </span>
         )}
         <span className="grow" />
+        {fullAnswer && (
+          <button className="ov-btn" title={t('Копировать')} aria-label={t('Копировать')} onClick={copyAnswer}>
+            {copied ? '✓' : '⎘'}
+          </button>
+        )}
         <button className="ov-btn" title={t('Ответить сейчас')} onClick={() => void api.session.answerNow()}>
           ↵
         </button>

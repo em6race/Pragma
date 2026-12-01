@@ -147,10 +147,24 @@ class ProviderRegistry:
         ad = self.adapter(provider_id)
         if not cfg or not ad:
             return ProviderTestReport(models_ok=False, models_error="Провайдер не знайдений")
+        return self._probe_adapter(cfg, ad, model=model, cache_provider_id=provider_id)
 
+    def test_credentials(self, cfg: ProviderConfig, api_key: str, model: str | None = None) -> ProviderTestReport:
+        """Probe an unsaved/temporary provider configuration and API key without mutating SecretStore."""
+        ad = create_adapter(cfg, api_key, self.guard)
+        return self._probe_adapter(cfg, ad, model=model, cache_provider_id=None)
+
+    def _probe_adapter(
+        self,
+        cfg: ProviderConfig,
+        ad: ProviderAdapter,
+        *,
+        model: str | None = None,
+        cache_provider_id: str | None = None,
+    ) -> ProviderTestReport:
         t0 = time.monotonic()
         try:
-            models = self.list_models(provider_id, refresh=True)
+            models = self.list_models(cache_provider_id, refresh=True) if cache_provider_id else ad.list_models()
             models_ms = int((time.monotonic() - t0) * 1000)
         except Exception as exc:
             err = to_app_error(exc)
@@ -182,11 +196,13 @@ class ProviderRegistry:
             report.text_ok = False
             report.text_error = f"{err.message}: {err.detail}" if err.detail else err.message
 
-        self.text_ok[f"{provider_id}/{model}"] = bool(report.text_ok)
+        if cache_provider_id:
+            self.text_ok[f"{cache_provider_id}/{model}"] = bool(report.text_ok)
 
         known_model = next((m for m in models if m.id == model), None)
         if known_model and known_model.vision is False:
-            self.vision_ok[f"{provider_id}/{model}"] = False
+            if cache_provider_id:
+                self.vision_ok[f"{cache_provider_id}/{model}"] = False
             report.vision_ok = False
             report.vision_error = "Модель без підтримки зображень — для скрінів працюватиме локальний OCR"
             return report
@@ -220,7 +236,8 @@ class ProviderRegistry:
             report.vision_ok = False
             report.vision_error = err.message
 
-        self.vision_ok[f"{provider_id}/{model}"] = bool(report.vision_ok)
+        if cache_provider_id:
+            self.vision_ok[f"{cache_provider_id}/{model}"] = bool(report.vision_ok)
         return report
 
     def warmup_local(self, role: ModelRole = "quick_answer") -> None:

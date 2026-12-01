@@ -10,11 +10,13 @@ import httpx
 import pytest
 
 from budget.budget import BudgetManager
-from config import BudgetLimits, ModelPrice, ProviderConfig
+from config import BudgetLimits, ModelPrice, ProviderConfig, SettingsStore
 from net.guard import NetGuard, check_endpoint, is_loopback_url
 from providers.adapters import ChatRequest, create_adapter
 from providers.errors import ProviderError
+from providers.registry import ProviderRegistry
 from providers.runner import ThinkFilter, run_stream
+from storage.secrets import SecretStore
 
 
 def test_netguard_offline_and_redirect_blocking() -> None:
@@ -124,3 +126,35 @@ def test_budget_manager_limits_and_unknown_price() -> None:
 
     bm.approve_override(1.0)
     assert bm.check_before_request(limits, is_local=False).allowed
+
+
+def test_registry_test_credentials_valid_and_invalid(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = request.headers.get("authorization", "")
+        if key != "Bearer good-key":
+            return httpx.Response(401, json={"error": {"message": "Invalid API key"}})
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "m1"}]})
+        if request.url.path.endswith("/chat/completions"):
+            sse = b'data: {"choices":[{"delta":{"content":"red"}}]}\n\ndata: [DONE]\n\n'
+            return httpx.Response(200, content=sse, headers={"Content-Type": "text/event-stream"})
+        return httpx.Response(404)
+
+    secrets = SecretStore(tmp_path / "secrets.bin")
+    store = SettingsStore(tmp_path, secrets)
+    reg = ProviderRegistry(store, secrets, NetGuard(transport=httpx.MockTransport(handler)))
+    cfg = ProviderConfig(
+        id="_probe",
+        label="OpenAI",
+        preset="openai",
+        protocol="openai",
+        base_url="https://api.openai.com/v1",
+    )
+
+    bad = reg.test_credentials(cfg, "wrong-key", "m1")
+    assert not bad.models_ok and bad.models_error
+
+    good = reg.test_credentials(cfg, "good-key", "m1")
+    assert good.models_ok and good.models_count == 1
+    assert good.text_ok is True and good.vision_ok is True
+    assert store.providers() == []

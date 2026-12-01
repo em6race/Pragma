@@ -88,6 +88,7 @@ class DashboardWindow(QMainWindow):
     # Background -> UI signals
     _models_loaded = Signal(str, list, str)  # (role_or_err, models, error)
     _provider_tested = Signal(object)  # ProviderTestReport
+    _new_key_checked = Signal(object, str)  # (ProviderTestReport, tested_model)
     _tg_chat_detected = Signal(str, str)  # (chat_id, error)
     _tg_test_done = Signal(bool, str)
     _asr_progress = Signal(str, int, int)
@@ -122,6 +123,7 @@ class DashboardWindow(QMainWindow):
 
         self._models_loaded.connect(self._on_models_loaded)
         self._provider_tested.connect(self._on_provider_tested)
+        self._new_key_checked.connect(self._on_new_key_checked)
         self._tg_chat_detected.connect(self._on_tg_chat_detected)
         self._tg_test_done.connect(self._on_tg_test_done)
         self._asr_progress.connect(self._on_asr_progress)
@@ -571,10 +573,23 @@ class DashboardWindow(QMainWindow):
         form.addRow("", self._new_prov_fallback)
         l1.addLayout(form)
 
+        add_row = QHBoxLayout()
+        add_row.setSpacing(8)
         btn_add_prov = QPushButton("+ Додати / Оновити провайдера")
         btn_add_prov.setObjectName("PrimaryBtn")
         btn_add_prov.clicked.connect(self._save_new_provider)
-        l1.addWidget(btn_add_prov, 0, Qt.AlignmentFlag.AlignLeft)
+        self._btn_check_new_key = QPushButton("Перевірити ключ")
+        self._btn_check_new_key.setToolTip("Перевірити API-ключ і модель перед або після збереження")
+        self._btn_check_new_key.clicked.connect(self._check_new_provider_key)
+        add_row.addWidget(btn_add_prov)
+        add_row.addWidget(self._btn_check_new_key)
+        add_row.addStretch(1)
+        l1.addLayout(add_row)
+
+        self._new_prov_status = QLabel("")
+        self._new_prov_status.setWordWrap(True)
+        self._new_prov_status.setObjectName("Muted")
+        l1.addWidget(self._new_prov_status)
         lay.addWidget(c1)
 
         # Role assignments + connection test
@@ -1187,8 +1202,82 @@ class DashboardWindow(QMainWindow):
             )
         self._refresh_providers_view()
         self.update_snapshot(self.ctrl.snapshot())
-        self._prov_test_result.setText(f"✅ Провайдера «{saved.label}» збережено. Перевіряю з’єднання...")
-        self._test_role_connection("quick_answer")
+
+        test_model = info.default_models[0] if info.default_models else ""
+        self._new_prov_status.setStyleSheet("color: #fbbf24;")
+        self._new_prov_status.setText(
+            f"⏳ Провайдера «{saved.label}» збережено. Перевіряю ключ"
+            + (f" і модель «{test_model}»..." if test_model else "...")
+        )
+        self._btn_check_new_key.setEnabled(False)
+
+        def _bg() -> None:
+            rep = self.registry.test_provider(saved.id, test_model or None)
+            self._new_key_checked.emit(rep, test_model)
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _check_new_provider_key(self) -> None:
+        preset = self._new_prov_preset.currentData()
+        info = PRESETS[preset]
+        label = self._new_prov_label.text().strip() or info.label
+        url = self._new_prov_url.text().strip() or info.base_url
+        api_key = self._new_prov_key.text().strip()
+        test_model = info.default_models[0] if info.default_models else ""
+
+        existing = next((p for p in self.store.providers() if p.preset == preset and p.base_url == url.rstrip("/")), None)
+        if not api_key and info.needs_key and not (existing and existing.has_key):
+            QMessageBox.warning(self, "API-ключ", "Спочатку вставте API-ключ у поле вище.")
+            return
+
+        self._btn_check_new_key.setEnabled(False)
+        self._new_prov_status.setStyleSheet("color: #fbbf24;")
+        self._new_prov_status.setText(
+            "⏳ Перевіряю API-ключ" + (f" і модель «{test_model}»..." if test_model else "...")
+        )
+
+        def _bg() -> None:
+            if not api_key and existing is not None:
+                rep = self.registry.test_provider(existing.id, test_model or None)
+            else:
+                tmp_cfg = ProviderConfig(
+                    id="_probe",
+                    label=label,
+                    preset=preset,
+                    protocol=info.protocol,
+                    base_url=url,
+                    allow_fallback=self._new_prov_fallback.isChecked(),
+                )
+                rep = self.registry.test_credentials(tmp_cfg, api_key, test_model or None)
+            self._new_key_checked.emit(rep, test_model)
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _on_new_key_checked(self, rep: Any, tested_model: str) -> None:
+        self._btn_check_new_key.setEnabled(True)
+        if not rep.models_ok:
+            msg = f"❌ Ключ не працює: {rep.models_error}"
+            self._new_prov_status.setStyleSheet("color: #f87171;")
+            self._new_prov_status.setText(msg)
+            self._prov_test_result.setText(msg)
+            return
+
+        if tested_model and rep.text_ok is False:
+            msg = f"⚠ Ключ прийнято ({rep.models_count} моделей), але модель «{tested_model}» відповіла помилкою: {rep.text_error}"
+            self._new_prov_status.setStyleSheet("color: #f87171;")
+            self._new_prov_status.setText(msg)
+            self._prov_test_result.setText(msg)
+            return
+
+        parts = [f"✅ Ключ працює! Моделей: {rep.models_count} ({rep.models_ms} мс)"]
+        if rep.text_ok:
+            parts.append(f"Текст: OK ({rep.text_ms} мс)")
+        if rep.vision_ok is not None:
+            parts.append("Vision: ✅" if rep.vision_ok else "Vision: ⚠ локальний OCR")
+        msg = " · ".join(parts)
+        self._new_prov_status.setStyleSheet("color: #4ade80;")
+        self._new_prov_status.setText(msg)
+        self._prov_test_result.setText(msg)
 
     def _remove_selected_provider(self) -> None:
         item = self._prov_list.currentItem()

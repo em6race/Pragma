@@ -88,9 +88,13 @@ export function Overlay() {
   const deep = a.deep
   const codes = useMemo(() => [...codeBlocks(deep?.text ?? ''), ...codeBlocks(a.screen?.text ?? '')], [deep?.text, a.screen?.text])
 
+  const q = snap?.activeQuestion
+  useEffect(() => {
+    if (q?.questionId) setTab('answer')
+  }, [q?.questionId])
+
   if (!snap || !settings) return null
   const expanded = settings.overlay.expanded
-  const q = snap.activeQuestion
   const live = snap.partial.remote || snap.partial.user
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
   const bullets = bulletLines(a.points?.text ?? '')

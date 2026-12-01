@@ -54,7 +54,7 @@ export async function dispatchScreenImage(
   send: (image: ChatImage | null, ocrText: string | null) => Promise<void> | void
 ): Promise<void> {
   const st = ctx.settings()
-  const target = ctx.registry.resolve('vision', st)
+  const target = ctx.registry.resolve('vision', st) ?? ctx.registry.resolve('quick_answer', st)
   const visionKnownBad = target ? ctx.registry.visionOk.get(`${target.cfg.id}/${target.model}`) === false : true
   if (target && !visionKnownBad) {
     await send({ mime: 'image/png', base64: png.toString('base64') }, null)

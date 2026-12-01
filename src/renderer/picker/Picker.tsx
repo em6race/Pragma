@@ -64,28 +64,35 @@ export function Picker() {
 
   const submit = async (task: ScreenTask) => {
     if (!sel || !img.current) return
-    setBusy(true)
     const el = img.current
     const k = el.naturalWidth / el.clientWidth
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.round(sel.w * k)
-    canvas.height = Math.round(sel.h * k)
-    const ctx = canvas.getContext('2d')!
-    ctx.drawImage(el, sel.x * k, sel.y * k, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
-    for (const b of blurs) {
-      const bx = Math.round((b.x - sel.x) * k)
-      const by = Math.round((b.y - sel.y) * k)
-      const bw = Math.round(b.w * k)
-      const bh = Math.round(b.h * k)
-      ctx.fillStyle = '#7a7a7a'
-      ctx.fillRect(bx, by, bw, bh)
+    const w = Math.round(sel.w * k)
+    const h = Math.round(sel.h * k)
+    if (w < 2 || h < 2) return
+    setBusy(true)
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(el, sel.x * k, sel.y * k, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
+      for (const b of blurs) {
+        const bx = Math.round((b.x - sel.x) * k)
+        const by = Math.round((b.y - sel.y) * k)
+        const bw = Math.round(b.w * k)
+        const bh = Math.round(b.h * k)
+        ctx.fillStyle = '#7a7a7a'
+        ctx.fillRect(bx, by, bw, bh)
+      }
+      const png = canvas.toDataURL('image/png').split(',')[1]
+      await api.screen.submit(png, task, withCode, codeLang)
+    } finally {
+      setBusy(false)
     }
-    const png = canvas.toDataURL('image/png').split(',')[1]
-    await api.screen.submit(png, task, withCode, codeLang)
   }
 
   return (
-    <div className="pk" onMouseDown={down} onMouseMove={move} onMouseUp={up} style={{ cursor: blurMode ? 'cell' : 'crosshair' }}>
+    <div className="pk" onMouseDown={down} onMouseMove={move} onMouseUp={up} style={{ cursor: 'default' }}>
       <img ref={img} src={init.dataUrl} className="pk-img" draggable={false} alt="" />
       <div className="pk-shade" style={sel ? { clipPath: holePath(sel) } : undefined} />
       {sel && <div className="pk-sel" style={rectStyle(sel)} />}

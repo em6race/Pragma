@@ -565,6 +565,7 @@ async function submitRegion(pngBase64: string, task: ScreenTask, withCode: boole
     sessionMgr.notice(t(SCREEN_DENIED))
     return
   }
+  if (s().outputMode !== 'telegram' && overlay && !overlay.isVisible()) overlay.showInactive()
   let img = nativeImage.createFromBuffer(Buffer.from(pngBase64, 'base64'))
   const { width } = img.getSize()
   if (width > 1600) img = img.resize({ width: 1600, quality: 'best' })

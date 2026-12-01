@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import threading
 import uuid
 from pathlib import Path
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QStackedWidget,
@@ -59,8 +62,24 @@ def _make_card(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
     if title:
         lbl = QLabel(title)
         lbl.setObjectName("SectionTitle")
+        lbl.setWordWrap(True)
         lay.addWidget(lbl)
     return card, lay
+
+
+def _configure_combo(cmb: QComboBox, min_chars: int = 12) -> QComboBox:
+    """Prevent long QComboBox items from forcing layouts wider than the window."""
+    cmb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    cmb.setMinimumContentsLength(min_chars)
+    cmb.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    return cmb
+
+
+def _configure_form(form: QFormLayout) -> QFormLayout:
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+    form.setHorizontalSpacing(12)
+    form.setVerticalSpacing(8)
+    return form
 
 
 class DashboardWindow(QMainWindow):
@@ -146,7 +165,7 @@ class DashboardWindow(QMainWindow):
         # Sidebar
         sb = QWidget()
         sb.setObjectName("Sidebar")
-        sb.setFixedWidth(220)
+        sb.setFixedWidth(196)
         sl = QVBoxLayout(sb)
         sl.setContentsMargins(14, 18, 14, 14)
         sl.setSpacing(6)
@@ -219,47 +238,62 @@ class DashboardWindow(QMainWindow):
         desc.setWordWrap(True)
         hl.addWidget(desc)
 
+        prof_row = QHBoxLayout()
+        prof_row.setSpacing(8)
+        prof_lbl = QLabel("Профіль:")
+        prof_lbl.setObjectName("Muted")
+        self._home_profile_combo = _configure_combo(QComboBox(), 16)
+        self._home_profile_combo.currentIndexChanged.connect(self._on_home_profile_selected)
+        prof_row.addWidget(prof_lbl)
+        prof_row.addWidget(self._home_profile_combo, 1)
+        hl.addLayout(prof_row)
+
         ctrl_row = QHBoxLayout()
+        ctrl_row.setSpacing(8)
         self._home_start_btn = QPushButton("Почати захист")
         self._home_start_btn.setObjectName("PrimaryBtn")
         self._home_start_btn.setMinimumHeight(38)
         self._home_start_btn.clicked.connect(self._toggle_session_from_home)
 
-        self._home_profile_combo = QComboBox()
-        self._home_profile_combo.setMinimumWidth(220)
-        self._home_profile_combo.currentIndexChanged.connect(self._on_home_profile_selected)
-
-        btn_ov = QPushButton("Показати / сховати оверлей")
+        btn_ov = QPushButton("Оверлей")
+        btn_ov.setToolTip("Показати або сховати стелс-оверлей")
+        btn_ov.setMinimumHeight(38)
         btn_ov.clicked.connect(self.toggle_overlay_requested.emit)
 
-        ctrl_row.addWidget(self._home_start_btn)
-        ctrl_row.addWidget(self._home_profile_combo, 1)
+        ctrl_row.addWidget(self._home_start_btn, 1)
         ctrl_row.addWidget(btn_ov)
         hl.addLayout(ctrl_row)
+        hl.addStretch(1)
 
         status_card, stl = _make_card("Статус готовності")
+        st_grid = QGridLayout()
+        st_grid.setHorizontalSpacing(10)
+        st_grid.setVerticalSpacing(6)
+        st_grid.setColumnStretch(1, 1)
         self._status_labels: dict[str, QLabel] = {}
-        for key, caption in (
-            ("audio", "Звук ментора (WASAPI)"),
-            ("asr", "Розпізнавання (Whisper)"),
-            ("llm", "Модель відповідей"),
-            ("vision", "Екран (Vision / OCR)"),
-            ("protection", "Захист оверлея"),
-            ("telegram", "Telegram-пульт"),
-            ("network", "Мережа"),
+        for row_idx, (key, caption) in enumerate(
+            (
+                ("audio", "Звук (WASAPI)"),
+                ("asr", "Whisper ASR"),
+                ("llm", "Модель LLM"),
+                ("vision", "Vision / OCR"),
+                ("protection", "Захист вікна"),
+                ("telegram", "Telegram"),
+                ("network", "Мережа"),
+            )
         ):
-            r = QHBoxLayout()
             k_lbl = QLabel(caption)
             k_lbl.setObjectName("Muted")
             v_lbl = QLabel("—")
-            v_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
-            r.addWidget(k_lbl)
-            r.addWidget(v_lbl, 1)
-            stl.addLayout(r)
+            v_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            st_grid.addWidget(k_lbl, row_idx, 0)
+            st_grid.addWidget(v_lbl, row_idx, 1)
             self._status_labels[key] = v_lbl
+        stl.addLayout(st_grid)
+        stl.addStretch(1)
 
-        top_row.addWidget(hero_card, 3)
-        top_row.addWidget(status_card, 2)
+        top_row.addWidget(hero_card, 1)
+        top_row.addWidget(status_card, 1)
         lay.addLayout(top_row)
 
         bot_row = QHBoxLayout()
@@ -268,8 +302,7 @@ class DashboardWindow(QMainWindow):
         hk_card, hkl = _make_card("Гарячі клавіші під час захисту")
         self._hk_summary = QTextBrowser()
         self._hk_summary.setStyleSheet("background: transparent; border: none; color: #cbd5e1;")
-        self._hk_summary.setMaximumHeight(220)
-        hkl.addWidget(self._hk_summary)
+        hkl.addWidget(self._hk_summary, 1)
 
         priv_card, pvl = _make_card("Що передається назовні")
         priv_info = QLabel(
@@ -281,11 +314,11 @@ class DashboardWindow(QMainWindow):
         priv_info.setWordWrap(True)
         priv_info.setObjectName("Muted")
         pvl.addWidget(priv_info)
+        pvl.addStretch(1)
 
         bot_row.addWidget(hk_card, 1)
         bot_row.addWidget(priv_card, 1)
-        lay.addLayout(bot_row)
-        lay.addStretch(1)
+        lay.addLayout(bot_row, 1)
         return page
 
     # ------------------------------------------------------------------
@@ -302,7 +335,7 @@ class DashboardWindow(QMainWindow):
         lay.addWidget(t)
 
         bar = QHBoxLayout()
-        self._prof_combo = QComboBox()
+        self._prof_combo = _configure_combo(QComboBox(), 16)
         self._prof_combo.currentIndexChanged.connect(self._on_profile_combo_changed)
         btn_new = QPushButton("+ Новий профіль")
         btn_new.setObjectName("PrimaryBtn")
@@ -316,7 +349,7 @@ class DashboardWindow(QMainWindow):
         lay.addLayout(bar)
 
         card, cl = _make_card("Параметри профілю захисту")
-        form = QFormLayout()
+        form = _configure_form(QFormLayout())
         self._prof_name = QLineEdit()
         self._prof_dir = QLineEdit()
         dir_row = QHBoxLayout()
@@ -325,11 +358,11 @@ class DashboardWindow(QMainWindow):
         dir_row.addWidget(self._prof_dir, 1)
         dir_row.addWidget(btn_browse_dir)
 
-        self._prof_lang = QComboBox()
+        self._prof_lang = _configure_combo(QComboBox(), 14)
         for code, lbl in (("sk", "Словацька (SK)"), ("uk", "Українська (UK)"), ("ru", "Російська (RU)"), ("en", "Англійська (EN)"), ("auto", "Авто за мовою питання")):
             self._prof_lang.addItem(lbl, code)
 
-        self._prof_bilingual = QCheckBox("Додавати коротке пояснення українською (🇺🇦) коли відповідь іншою мовою")
+        self._prof_bilingual = QCheckBox("Коротке пояснення українською (🇺🇦), коли відповідь іншою мовою")
         self._prof_notes = QTextEdit()
         self._prof_notes.setMaximumHeight(70)
         self._prof_notes.setPlaceholderText("Додаткові нотатки: напр. «Це Zadanie 2 з OS, bash-скрипт на Ubuntu 24.04»")
@@ -505,8 +538,8 @@ class DashboardWindow(QMainWindow):
         row_rm.addWidget(btn_rm_prov)
         l1.addLayout(row_rm)
 
-        form = QFormLayout()
-        self._new_prov_preset = QComboBox()
+        form = _configure_form(QFormLayout())
+        self._new_prov_preset = _configure_combo(QComboBox(), 14)
         for k, info in PRESETS.items():
             self._new_prov_preset.addItem(info.label, k)
         self._new_prov_preset.currentIndexChanged.connect(self._on_preset_changed)
@@ -524,6 +557,7 @@ class DashboardWindow(QMainWindow):
 
         key_row = QHBoxLayout()
         btn_eye = QPushButton("👁")
+        btn_eye.setProperty("iconBtn", True)
         btn_eye.setFixedWidth(36)
         btn_eye.clicked.connect(self._toggle_prov_key_eye)
         key_row.addWidget(self._new_prov_key, 1)
@@ -546,26 +580,28 @@ class DashboardWindow(QMainWindow):
         # Role assignments + connection test
         c2, l2 = _make_card("Яка модель за що відповідає")
         self._role_widgets: dict[str, tuple[QComboBox, QComboBox]] = {}
-        rf = QFormLayout()
+        rf = _configure_form(QFormLayout())
         for role, caption in (
-            ("quick_answer", "Швидка відповідь (Say it + Тези):"),
-            ("deep_answer", "Докладний розбір / Рядки:"),
-            ("vision", "Скріни екрана (Vision):"),
+            ("quick_answer", "Швидка відповідь:"),
+            ("deep_answer", "Докладний розбір:"),
+            ("vision", "Скріни (Vision):"),
         ):
             r_row = QHBoxLayout()
-            p_cmb = QComboBox()
-            m_cmb = QComboBox()
+            r_row.setSpacing(6)
+            p_cmb = _configure_combo(QComboBox(), 8)
+            m_cmb = _configure_combo(QComboBox(), 8)
             m_cmb.setEditable(True)
-            m_cmb.setMinimumWidth(240)
             p_cmb.currentIndexChanged.connect(lambda _=0, r=role: self._on_role_provider_changed(r))
             btn_ref = QPushButton("↻")
-            btn_ref.setFixedWidth(32)
+            btn_ref.setProperty("iconBtn", True)
+            btn_ref.setFixedWidth(34)
             btn_ref.setToolTip("Завантажити список моделей із API")
             btn_ref.clicked.connect(lambda _=False, r=role: self._fetch_models_for_role(r))
-            btn_test = QPushButton("Перевірити")
+            btn_test = QPushButton("Тест")
+            btn_test.setToolTip("Перевірити підключення та Vision")
             btn_test.clicked.connect(lambda _=False, r=role: self._test_role_connection(r))
-            r_row.addWidget(p_cmb, 1)
-            r_row.addWidget(m_cmb, 2)
+            r_row.addWidget(p_cmb, 2)
+            r_row.addWidget(m_cmb, 3)
             r_row.addWidget(btn_ref)
             r_row.addWidget(btn_test)
             rf.addRow(caption, r_row)
@@ -601,7 +637,7 @@ class DashboardWindow(QMainWindow):
         info.setWordWrap(True)
         cl.addWidget(info)
 
-        form = QFormLayout()
+        form = _configure_form(QFormLayout())
         self._tg_enabled = QCheckBox("Увімкнути Telegram-бота")
         self._tg_token = QLineEdit()
         self._tg_token.setEchoMode(QLineEdit.EchoMode.Password)
@@ -615,7 +651,7 @@ class DashboardWindow(QMainWindow):
         chat_row.addWidget(self._tg_chat_id, 1)
         chat_row.addWidget(self._btn_tg_detect)
 
-        self._out_mode_combo = QComboBox()
+        self._out_mode_combo = _configure_combo(QComboBox(), 16)
         self._out_mode_combo.addItem("Оверлей + Telegram (Обидва)", "both")
         self._out_mode_combo.addItem("Тільки стелс-оверлей", "overlay")
         self._out_mode_combo.addItem("Тільки Telegram (на телефон)", "telegram")
@@ -655,7 +691,7 @@ class DashboardWindow(QMainWindow):
 
         c1, l1 = _make_card("Звук ментора (Windows WASAPI Loopback)")
         dev_row = QHBoxLayout()
-        self._audio_dev_combo = QComboBox()
+        self._audio_dev_combo = _configure_combo(QComboBox(), 16)
         btn_ref_dev = QPushButton("↻ Оновити")
         btn_ref_dev.clicked.connect(self._populate_audio_devices)
         dev_row.addWidget(self._audio_dev_combo, 1)
@@ -664,21 +700,22 @@ class DashboardWindow(QMainWindow):
         lay.addWidget(c1)
 
         c2, l2 = _make_card("Локальне розпізнавання мовлення (whisper.cpp + Silero VAD)")
-        form = QFormLayout()
-        self._asr_profile_combo = QComboBox()
+        form = _configure_form(QFormLayout())
+        self._asr_profile_combo = _configure_combo(QComboBox(), 16)
         self._asr_profile_combo.addItem("Швидка (CPU) — Base (148 МБ + 9 МБ рушій)", ("cpu", "base"))
         self._asr_profile_combo.addItem("Точніша (CPU) — Small (488 МБ + 9 МБ рушій)", ("cpu", "small"))
-        self._asr_profile_combo.addItem("Максимум (NVIDIA CUDA) — Large v3 Turbo (574 МБ + 685 МБ CUDA)", ("cuda", "turbo"))
+        self._asr_profile_combo.addItem("NVIDIA CUDA — Large v3 Turbo (574 МБ + CUDA)", ("cuda", "turbo"))
 
-        self._asr_lang_combo = QComboBox()
+        self._asr_lang_combo = _configure_combo(QComboBox(), 16)
         for code, lbl in (("sk", "Словацька (SK)"), ("uk", "Українська (UK)"), ("ru", "Російська (RU)"), ("en", "Англійська (EN)"), ("auto", "Змішана — автовизначення (повільніше)")):
             self._asr_lang_combo.addItem(lbl, code)
 
-        self._asr_pause_combo = QComboBox()
+        self._asr_pause_combo = _configure_combo(QComboBox(), 16)
         self._asr_pause_combo.addItem("Стандарт (пауза 0.7 с — ціліші фрази)", 700)
         self._asr_pause_combo.addItem("Швидше (пауза 0.4 с — менша затримка)", 400)
 
-        self._auto_answer_chk = QCheckBox("Автовідповідь одразу на кожне розпізнане питання (інакше по Ctrl+Alt+Enter)")
+        self._auto_answer_chk = QCheckBox("Автовідповідь одразу на кожне розпізнане питання")
+        self._auto_answer_chk.setToolTip("Якщо вимкнено — відповідь генерується за Ctrl+Alt+Enter")
         form.addRow("Модель та рушій:", self._asr_profile_combo)
         form.addRow("Мова ментора:", self._asr_lang_combo)
         form.addRow("Кінець фрази:", self._asr_pause_combo)
@@ -718,13 +755,13 @@ class DashboardWindow(QMainWindow):
         lay.setSpacing(12)
 
         c1, l1 = _make_card("Вигляд і поведінка оверлея")
-        form = QFormLayout()
+        form = _configure_form(QFormLayout())
         self._ov_alpha_slider = QSlider(Qt.Orientation.Horizontal)
         self._ov_alpha_slider.setRange(15, 100)
         self._ov_font_slider = QSlider(Qt.Orientation.Horizontal)
         self._ov_font_slider.setRange(80, 160)
-        self._mon_combo = QComboBox()
-        self._screen_aware_chk = QCheckBox("Автоматично додавати тихий скрін демки до голосових питань (Screen-Aware)")
+        self._mon_combo = _configure_combo(QComboBox(), 14)
+        self._screen_aware_chk = QCheckBox("Додавати тихий скрін екрана до голосових питань (Screen-Aware)")
         self._ocr_only_chk = QCheckBox("OCR-only режим (завжди розпізнавати скріни локально через Tesseract)")
         self._protect_chk = QCheckBox("Захист вікон від захоплення екрана (WDA_EXCLUDEFROMCAPTURE)")
         self._panic_quits_chk = QCheckBox("Аварійна зупинка (Panic) повністю закриває програму")
@@ -740,7 +777,7 @@ class DashboardWindow(QMainWindow):
         lay.addWidget(c1)
 
         c2, l2 = _make_card("Гарячі клавіші (формат keyboard, напр. ctrl+alt+enter)")
-        hk_form = QFormLayout()
+        hk_form = _configure_form(QFormLayout())
         self._hk_edits: dict[str, QLineEdit] = {}
         for key, label in (
             ("answer_now", "Відповісти зараз:"),
@@ -772,19 +809,22 @@ class DashboardWindow(QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         c, cl = _make_card("Приватність, офлайн-режим і ліміти витрат")
-        form = QFormLayout()
+        form = _configure_form(QFormLayout())
 
-        self._offline_chk = QCheckBox("Offline-режим (блокувати будь-які запити, крім localhost / 127.0.0.1)")
+        self._offline_chk = QCheckBox("Offline-режим (блокувати все, крім localhost / 127.0.0.1)")
         self._history_chk = QCheckBox("Зберігати історію захистів локально (SQLite)")
         self._budget_session = QDoubleSpinBox()
+        self._budget_session.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self._budget_session.setRange(0.0, 500.0)
         self._budget_session.setDecimals(2)
         self._budget_session.setSpecialValueText("Без ліміту")
         self._budget_day = QDoubleSpinBox()
+        self._budget_day.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self._budget_day.setRange(0.0, 1000.0)
         self._budget_day.setDecimals(2)
         self._budget_day.setSpecialValueText("Без ліміту")
         self._budget_rpm = QSpinBox()
+        self._budget_rpm.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self._budget_rpm.setRange(1, 300)
 
         form.addRow("", self._offline_chk)
@@ -834,34 +874,55 @@ class DashboardWindow(QMainWindow):
         self._live_rms.setValue(int(round(snap.audio_level * 100)))
 
         st = self.store.get()
-        self._status_labels["audio"].setText(snap.audio_status)
+        audio_short = snap.audio_status.split("(")[0].strip() if "(" in snap.audio_status else snap.audio_status
+        self._status_labels["audio"].setText(audio_short)
+        self._status_labels["audio"].setToolTip(snap.audio_status)
+
         asr_ready = self.ctrl.asr.is_ready()
-        self._status_labels["asr"].setText(
-            f"{st.audio.asr_model} ({st.audio.asr_backend}) · готовий" if asr_ready else "не встановлено (Налаштування → Мова і звук)"
-        )
+        asr_txt = f"{st.audio.asr_model} ({st.audio.asr_backend}) · готовий" if asr_ready else "не встановлено"
+        self._status_labels["asr"].setText(asr_txt)
+        self._status_labels["asr"].setToolTip("" if asr_ready else "Завантажте модель у Налаштування → Мова і звук")
+
         qa = self.registry.resolve("quick_answer", st)
-        self._status_labels["llm"].setText(f"{qa.cfg.label} · {qa.model}" if qa else "не налаштовано")
+        if qa:
+            self._status_labels["llm"].setText(qa.model)
+            self._status_labels["llm"].setToolTip(f"{qa.cfg.label} · {qa.model}")
+        else:
+            self._status_labels["llm"].setText("не налаштовано")
+            self._status_labels["llm"].setToolTip("")
+
         vis = self.registry.resolve("vision", st)
-        self._status_labels["vision"].setText(f"{vis.cfg.label} · {vis.model}" if vis else "локальний OCR")
-        self._status_labels["protection"].setText("активний (не гарантія)" if snap.protection_ok else "вимк. / не підтримується")
+        if vis:
+            self._status_labels["vision"].setText(vis.model)
+            self._status_labels["vision"].setToolTip(f"{vis.cfg.label} · {vis.model}")
+        else:
+            self._status_labels["vision"].setText("локальний OCR")
+            self._status_labels["vision"].setToolTip("")
+
+        self._status_labels["protection"].setText("активний" if snap.protection_ok else "вимк. / не підтр.")
+        self._status_labels["protection"].setToolTip(snap.protection_label)
         tg_ok = bool(st.telegram.enabled and self.store.get_telegram_token() and st.telegram.chat_id)
         self._status_labels["telegram"].setText("підключено" if tg_ok else "не налаштовано")
-        self._status_labels["network"].setText("офлайн (лише localhost)" if st.offline_mode else "онлайн")
+        self._status_labels["network"].setText("офлайн (localhost)" if st.offline_mode else "онлайн")
 
-        self._hk_summary.setPlainText(
-            "\n".join(
-                [
-                    f"Відповісти зараз:         {st.shortcuts.answer_now}",
-                    f"Голос + погляд на екран:  {st.shortcuts.answer_voice_screen}",
-                    f"Виділити область:         {st.shortcuts.snap_region}",
-                    f"Швидкий скрін:            {st.shortcuts.snap_fast}",
-                    f"Показати/сховати оверлей: {st.shortcuts.toggle_overlay}",
-                    f"Клік наскрізь:            {st.shortcuts.toggle_clickthrough}",
-                    f"Пауза звуку:              {st.shortcuts.toggle_listen}",
-                    f"Розгорнути/згорнути:      {st.shortcuts.expand}",
-                    f"Аварійна зупинка (Panic): {st.shortcuts.panic}",
-                ]
-            )
+        hk_rows = [
+            ("Відповісти зараз", st.shortcuts.answer_now),
+            ("Голос + погляд на екран", st.shortcuts.answer_voice_screen),
+            ("Виділити область", st.shortcuts.snap_region),
+            ("Швидкий скрін", st.shortcuts.snap_fast),
+            ("Показати / сховати оверлей", st.shortcuts.toggle_overlay),
+            ("Клік наскрізь", st.shortcuts.toggle_clickthrough),
+            ("Пауза звуку", st.shortcuts.toggle_listen),
+            ("Розгорнути / згорнути", st.shortcuts.expand),
+            ("Аварійна зупинка (Panic)", st.shortcuts.panic),
+        ]
+        table_html = "".join(
+            f"<tr><td style='padding:2px 6px 2px 0; color:#cbd5e1;'>{html.escape(label)}</td>"
+            f"<td align='right' style='padding:2px 0;'><code style='color:#fbbf24; font-family:Consolas,monospace;'>{html.escape(key)}</code></td></tr>"
+            for label, key in hk_rows
+        )
+        self._hk_summary.setHtml(
+            f"<table width='100%' cellspacing='0' cellpadding='0'>{table_html}</table>"
         )
 
         # Live transcript update
@@ -1023,6 +1084,10 @@ class DashboardWindow(QMainWindow):
             item = QListWidgetItem(f"{s['title']} ({s['answer_count']} відп.)")
             item.setData(Qt.ItemDataRole.UserRole, s["id"])
             self._hist_list.addItem(item)
+        if self._hist_list.count() > 0:
+            self._hist_list.setCurrentRow(0)
+        else:
+            self._hist_detail.setPlainText("")
 
     def _on_history_selected(self, row: int) -> None:
         item = self._hist_list.item(row)

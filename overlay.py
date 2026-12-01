@@ -62,6 +62,7 @@ class StealthOverlay(QWidget):
         self._expanded = bool(settings.expanded)
         self._protect_capture = bool(settings.protect_capture)
         self._click_through = bool(settings.click_through)
+        self._waiting_qid: str | None = None
 
         self._drag_offset: QPoint | None = None
         self._last_snap: AppSnapshot | None = None
@@ -141,11 +142,23 @@ class StealthOverlay(QWidget):
         self._waiting_lbl = QLabel("")
         self._waiting_lbl.setWordWrap(True)
         self._waiting_lbl.setStyleSheet("color: #fde68a; font-size: 12px; border: none; background: transparent;")
+        _wait_btn_css = (
+            "QPushButton { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); "
+            "border-radius: 5px; color: #fde68a; padding: 0px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(245,158,11,0.32); color: #ffffff; }"
+        )
         self._waiting_go = QPushButton("↵")
         self._waiting_go.setFixedSize(26, 22)
+        self._waiting_go.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._waiting_go.setToolTip("Перейти до цього питання")
+        self._waiting_go.setStyleSheet(_wait_btn_css)
+        self._waiting_go.clicked.connect(lambda: self._waiting_qid and self.confirm_candidate_requested.emit(self._waiting_qid))
         self._waiting_drop = QPushButton("×")
         self._waiting_drop.setFixedSize(24, 22)
+        self._waiting_drop.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._waiting_drop.setToolTip("Прибрати питання")
+        self._waiting_drop.setStyleSheet(_wait_btn_css)
+        self._waiting_drop.clicked.connect(lambda: self._waiting_qid and self.dismiss_candidate_requested.emit(self._waiting_qid))
         wl.addWidget(self._waiting_lbl, 1)
         wl.addWidget(self._waiting_go)
         wl.addWidget(self._waiting_drop)
@@ -156,7 +169,12 @@ class StealthOverlay(QWidget):
         self._compact_scroll = QScrollArea()
         self._compact_scroll.setWidgetResizable(True)
         self._compact_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._compact_scroll.setStyleSheet("background: transparent;")
+        self._compact_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { background: transparent; width: 6px; margin: 2px; }"
+            "QScrollBar::handle:vertical { background: rgba(148,163,184,0.35); border-radius: 3px; min-height: 20px; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+        )
         self._compact_inner = QWidget()
         self._compact_inner.setStyleSheet("background: transparent;")
         cil = QVBoxLayout(self._compact_inner)
@@ -185,9 +203,13 @@ class StealthOverlay(QWidget):
         self._tabs.setStyleSheet(
             """
             QTabWidget::pane { border: none; background: transparent; }
-            QTabBar::tab { background: transparent; color: #9aa4b2; padding: 5px 10px; border-bottom: 2px solid transparent; }
+            QTabBar::tab { background: transparent; color: #9aa4b2; padding: 5px 8px; border-bottom: 2px solid transparent; font-size: 12px; }
             QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #f59e0b; }
+            QTabBar QToolButton { background: #171a21; color: #e6edf3; border: 1px solid #2e3545; border-radius: 4px; }
             QTextBrowser { background: transparent; border: none; color: #e6edf3; }
+            QScrollBar:vertical { background: transparent; width: 6px; margin: 2px; }
+            QScrollBar::handle:vertical { background: rgba(148,163,184,0.35); border-radius: 3px; min-height: 20px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
             """
         )
         self._tab_answer = QTextBrowser()
@@ -397,16 +419,10 @@ class StealthOverlay(QWidget):
         if wait_item:
             prefix = "Наступне питання: " if wait_item.held else "Почуто (натисніть ↵): "
             self._waiting_lbl.setText(f"{prefix}{wait_item.text}")
-            qid = wait_item.question_id
-            try:
-                self._waiting_go.clicked.disconnect()
-                self._waiting_drop.clicked.disconnect()
-            except Exception:
-                pass
-            self._waiting_go.clicked.connect(lambda _=False, q=qid: self.confirm_candidate_requested.emit(q))
-            self._waiting_drop.clicked.connect(lambda _=False, q=qid: self.dismiss_candidate_requested.emit(q))
+            self._waiting_qid = wait_item.question_id
             self._waiting_card.show()
         else:
+            self._waiting_qid = None
             self._waiting_card.hide()
 
         # Question & Answers

@@ -45,7 +45,7 @@ body {
 }
 .pk-bar {
   position: absolute;
-  width: 460px;
+  width: min(540px, calc(100vw - 16px));
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--surface);

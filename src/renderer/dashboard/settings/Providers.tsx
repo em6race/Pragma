@@ -171,7 +171,7 @@ export function ModelSelect({ providerId, value, onChange }: { providerId: strin
         <button className="btn sm" aria-label={t('Обновить список из API')} title={t('Обновить список из API')} onClick={() => void load(true)}>
           ↻
         </button>
-        <button className="btn sm ghost" onClick={() => setManual((v) => !v)}>
+        <button className="btn sm" onClick={() => setManual((v) => !v)}>
           {manual ? t('список') : t('вручную')}
         </button>
       </div>
@@ -238,8 +238,8 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
           </button>
         )}
       </div>
-      <div className="row">
-        <select className="input" style={{ width: 240 }} value={cur?.providerId ?? ''} onChange={(e) => set(e.target.value, '')}>
+      <div className="row wrap">
+        <select className="input" style={{ flex: '0 1 240px', minWidth: 180 }} value={cur?.providerId ?? ''} onChange={(e) => set(e.target.value, '')}>
           <option value="">{t('— не использовать —')}</option>
           {providers.map((p) => (
             <option key={p.id} value={p.id}>
@@ -248,7 +248,7 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
           ))}
         </select>
         {cur?.providerId && (
-          <div className="grow">
+          <div className="grow" style={{ minWidth: 220 }}>
             <ModelSelect providerId={cur.providerId} value={cur.model} onChange={(m) => set(cur.providerId, m)} />
           </div>
         )}
@@ -320,12 +320,14 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
           </div>
         )}
         {providers?.map((p) => (
-          <div key={p.id} className="row prov-row">
+          <div key={p.id} className="row wrap prov-row">
             <span className={`chip ${/127\.0\.0\.1|localhost/.test(p.baseUrl) ? '' : 'accent'}`}>
               {/127\.0\.0\.1|localhost/.test(p.baseUrl) ? t('локально') : t('облако')}
             </span>
             <b>{p.label}</b>
-            <span className="faint mono small grow">{p.baseUrl}</span>
+            <span className="faint mono small grow ellipsis" title={p.baseUrl}>
+              {p.baseUrl}
+            </span>
             {p.hasKey && <span className="chip">{isMac ? t('ключ зашифрован') : t('ключ в DPAPI')}</span>}
             {p.allowFallback && <span className="chip">{t('запасной')}</span>}
             <button className="btn sm" onClick={() => setEditing(p)}>

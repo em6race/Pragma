@@ -156,6 +156,7 @@ function holePath(r: Rect): string {
 }
 
 function barPos(r: Rect): React.CSSProperties {
-  const below = r.y + r.h + 140 < window.innerHeight
-  return { left: Math.min(Math.max(8, r.x), window.innerWidth - 470), top: below ? r.y + r.h + 10 : Math.max(8, r.y - 130) }
+  const below = r.y + r.h + 185 < window.innerHeight
+  const barW = Math.min(540, window.innerWidth - 16)
+  return { left: Math.min(Math.max(8, r.x), window.innerWidth - barW - 8), top: below ? r.y + r.h + 10 : Math.max(8, r.y - 180) }
 }

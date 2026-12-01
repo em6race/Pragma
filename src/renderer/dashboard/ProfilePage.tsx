@@ -245,7 +245,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
       </section>
 
       <section className="card col">
-        <div className="row between">
+        <div className="col" style={{ gap: 10 }}>
           <h2>{t('Материалы профиля (код, лекции, заметки)')}</h2>
           <div className="row wrap">
             {(['lecture', 'notes', 'cv', 'jd'] as const).map((k) => (
@@ -253,7 +253,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
                 {t('+ {v} (файл)', { v: t(KIND_LABEL[k]) })}
               </button>
             ))}
-            <button className="btn sm ghost" onClick={() => setPaste({ kind: 'notes', text: '' })}>
+            <button className="btn sm" onClick={() => setPaste({ kind: 'notes', text: '' })}>
               {t('Вставить текст')}
             </button>
           </div>

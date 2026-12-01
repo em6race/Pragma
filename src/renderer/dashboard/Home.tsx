@@ -71,8 +71,8 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
               </>
             )}
             <select
-              className="input"
-              style={{ width: 220 }}
+              className="input big"
+              style={{ width: 205 }}
               value={s.activeProfileId}
               onChange={(e) => void ctx.patch({ activeProfileId: e.target.value })}
               disabled={!!snap.sessionId}

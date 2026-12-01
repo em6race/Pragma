@@ -3,6 +3,7 @@ import type { AsrStatus, Profile, ProviderConfig } from '@shared/types'
 import { api, type ProviderTestReport } from '../lib/api'
 import { useAsync, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
+import { MarkdownInline } from '../lib/md'
 import type { Ctx } from './App'
 import { PRESET_LABEL } from './ProfilePage'
 import { AsrInstaller, AsrLangOptions, DeviceSettings } from './settings/AudioTab'
@@ -229,7 +230,7 @@ function StepProfile({ ctx }: { ctx: Ctx }) {
           </button>
         ))}
       </div>
-      <div className="row">
+      <div className="row wrap">
         <button
           className="btn"
           onClick={async () => {
@@ -245,7 +246,7 @@ function StepProfile({ ctx }: { ctx: Ctx }) {
           {t('Загрузить резюме (PDF/DOCX/TXT)')}
         </button>
         <button
-          className="btn ghost"
+          className="btn"
           onClick={async () => {
             await api.knowledge.import(p.id, 'jd').catch((e: Error) => setErr(e.message))
             reloadDocs()
@@ -315,7 +316,7 @@ function StepTest({ ctx }: { ctx: Ctx }) {
           {snap.activeQuestion && <b>{snap.activeQuestion.text}</b>}
           {a && (
             <div style={{ fontSize: 17 }}>
-              {a.text || '…'}
+              {a.text ? <MarkdownInline text={a.text} streaming={a.status === 'streaming'} /> : '…'}
               {a.firstTokenMs != null && (
                 <div className="faint small">
                   {t('{provider} · {model} · первый токен {v} с', { provider: a.provider, model: a.model, v: (a.firstTokenMs / 1000).toFixed(1) })}

@@ -45,8 +45,9 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   }
   const fullAnswer = [a.screen?.text || a.say?.text, a.points?.text, a.deep?.text].filter(Boolean).join('\n\n')
   const copyAnswer = () => {
-    if (!fullAnswer) return
-    void api.copy(fullAnswer)
+    const text = window.getSelection()?.toString().trim() || fullAnswer
+    if (!text) return
+    void api.copy(text)
     setCopied(true)
     setTimeout(() => setCopied(false), 1400)
   }
@@ -190,7 +191,7 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
                   </span>
                   <span className="row" style={{ gap: 4 }}>
                     {fullAnswer && (
-                      <button className="btn ghost sm" onClick={copyAnswer}>
+                      <button className="btn ghost sm" onMouseDown={(e) => e.preventDefault()} onClick={copyAnswer}>
                         {copied ? `✓ ${t('Копировать')}` : t('Копировать')}
                       </button>
                     )}

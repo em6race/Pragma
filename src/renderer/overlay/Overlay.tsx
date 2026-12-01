@@ -97,8 +97,9 @@ export function Overlay() {
   const points = bullets.slice(0, expanded ? 5 : 3)
   const fullAnswer = [say?.text, a.points?.text, deep?.text].filter(Boolean).join('\n\n')
   const copyAnswer = () => {
-    if (!fullAnswer) return
-    void api.copy(fullAnswer)
+    const text = window.getSelection()?.toString().trim() || fullAnswer
+    if (!text) return
+    void api.copy(text)
     setCopied(true)
     setTimeout(() => setCopied(false), 1400)
   }
@@ -122,7 +123,13 @@ export function Overlay() {
         )}
         <span className="grow" />
         {fullAnswer && (
-          <button className="ov-btn" title={t('Копировать')} aria-label={t('Копировать')} onClick={copyAnswer}>
+          <button
+            className="ov-btn"
+            title={t('Копировать')}
+            aria-label={t('Копировать')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={copyAnswer}
+          >
             {copied ? '✓' : '⎘'}
           </button>
         )}

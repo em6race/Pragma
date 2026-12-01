@@ -1,5 +1,5 @@
 import { t } from '@shared/i18n'
-import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { BrowserWindow, clipboard, Menu, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import { release } from 'node:os'
 import type { OverlaySettings } from '@shared/types'
@@ -20,6 +20,21 @@ const webPreferences = {
   spellcheck: false
 }
 
+function attachContextMenu(win: BrowserWindow): void {
+  if (typeof win.webContents?.on !== 'function') return
+  win.webContents.on('context-menu', (_e, params) => {
+    const items: Electron.MenuItemConstructorOptions[] = []
+    if (params.selectionText.trim()) {
+      items.push({ label: t('Копировать'), click: () => clipboard.writeText(params.selectionText) })
+    }
+    if (params.isEditable) {
+      if (items.length) items.push({ type: 'separator' })
+      items.push({ role: 'cut' }, { role: 'paste' }, { role: 'selectAll' })
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win })
+  })
+}
+
 export function createDashboard(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1180,
@@ -33,6 +48,7 @@ export function createDashboard(): BrowserWindow {
     // Audio capture lives in this renderer, so I keep it running while minimized to tray.
     webPreferences: { ...webPreferences, backgroundThrottling: false }
   })
+  attachContextMenu(win)
   load(win, 'index')
   win.once('ready-to-show', () => win.show())
   return win
@@ -95,6 +111,7 @@ export function createOverlay(o: OverlaySettings): BrowserWindow {
   if (o.pinned) win.setAlwaysOnTop(true, 'screen-saver')
   // macOS gives a full-screen Zoom or Meet a Space of its own, and the hints would stay behind on the desktop.
   if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  attachContextMenu(win)
   load(win, 'overlay')
   return win
 }

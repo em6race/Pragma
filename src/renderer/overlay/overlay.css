@@ -83,6 +83,12 @@ body {
   padding: 10px 14px 8px;
   user-select: text;
 }
+.ov-body * {
+  user-select: text;
+}
+.ov-body button {
+  user-select: none;
+}
 
 .ov-q {
   font-size: 0.86em;

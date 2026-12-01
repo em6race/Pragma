@@ -77,8 +77,14 @@ export async function captureAutoScreenContext(
   if (!snap) return null
   const st = ctx.settings()
   const quick = ctx.registry.resolve('quick_answer', st)
-  const quickVisionConfirmed = quick ? ctx.registry.visionOk.get(`${quick.cfg.id}/${quick.model}`) === true : false
-  if (quickVisionConfirmed) return { image: snap.image, ocrText: null }
+  const key = quick ? `${quick.cfg.id}/${quick.model}` : ''
+  const visionState = key ? ctx.registry.visionOk.get(key) : false
+  const visionTarget = ctx.registry.resolve('vision', st)
+  const sameAsVisionRole = !!(quick && visionTarget && visionTarget.cfg.id === quick.cfg.id && visionTarget.model === quick.model)
+  const likelyVisionPreset = !!(quick && ['gemini', 'openai', 'anthropic', 'openrouter'].includes(quick.cfg.preset))
+  if (visionState === true || (visionState === undefined && (sameAsVisionRole || likelyVisionPreset))) {
+    return { image: snap.image, ocrText: null }
+  }
   if (!ctx.ocr.installed()) return null
   try {
     const text = await ctx.ocr.recognize(snap.png)

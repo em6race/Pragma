@@ -8,7 +8,7 @@ export const DEFAULT_SETTINGS: Settings = {
   answerLang: 'auto',
   bilingualUaHint: true,
   outputMode: 'both',
-  screenAwareDefense: false,
+  screenAwareDefense: true,
   offline: false,
   autoAnswer: false,
   asr: { backend: 'cpu', model: 'base', language: 'sk', vocabulary: ['WDA_EXCLUDEFROMCAPTURE', 'WASAPI', 'SQLite', 'getopt', 'pthread', 'mutex', 'sha256'], threads: 6 },
@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pricing: {},
   roles: {},
   activeProfileId: 'default',
-  consent: { mic: false, system: false, screen: false, cloud: false, history: false, participants: false, acceptedAt: null },
+  consent: { mic: false, system: false, screen: true, cloud: false, history: false, participants: false, acceptedAt: null },
   window: { minimizeToTray: true, hideTrayIcon: false, protectFromCapture: true, panicQuits: false },
   telegram: { enabled: true, chatId: '' }
 }

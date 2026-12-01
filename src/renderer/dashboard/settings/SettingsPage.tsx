@@ -297,7 +297,7 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
         />
         <Toggle
           on={ctx.settings.screenAwareDefense}
-          onChange={(v) => void ctx.patch({ screenAwareDefense: v })}
+          onChange={(v) => void ctx.patch(v ? { screenAwareDefense: true, consent: { screen: true } } : { screenAwareDefense: false })}
           label={t('Прикреплять снимок экрана к голосовым вопросам автоматически')}
           hint={t('Рекомендуется включать только если защита полностью завязана на слайды/IDE; иначе используйте «Голос + экран».')}
         />

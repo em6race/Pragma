@@ -616,8 +616,8 @@ export class SessionManager {
     // What is left of the previous answer must not take a slot from the new one.
     this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
-    void this.request(q, first, screen, () => {
-      for (const k of rest) void this.request(q, k)
+    void this.request(q, first, screen, (resolved) => {
+      for (const k of rest) void this.request(q, k, resolved)
     })
   }
 
@@ -630,7 +630,7 @@ export class SessionManager {
     q: QuestionEvent,
     kind: AnswerKind,
     screen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string },
-    onFirstToken?: () => void
+    onFirstToken?: (resolvedScreen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string }) => void
   ): Promise<void> {
     const role: ModelRole = kind === 'deep' ? 'deep_answer' : kind === 'screen' && screen?.image ? 'vision' : 'quick_answer'
     const initial = this.d.resolve(role) ?? (role === 'deep_answer' ? this.d.resolve('quick_answer') : null)
@@ -771,7 +771,7 @@ export class SessionManager {
           {
             onFirstToken: (ms) => {
               ev = { ...ev, firstTokenMs: ms }
-              onFirstToken?.()
+              onFirstToken?.(resolvedScreen)
               onFirstToken = undefined
             },
             onText: (delta) => {

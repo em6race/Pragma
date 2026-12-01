@@ -126,6 +126,11 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
       `- Bilingual helper: right after the ${LANG_NAME[lang]} answer, add a blank line and a concise 1-sentence Ukrainian self-hint starting with "🇺🇦 ".`
     )
   }
+  if (p.screen?.image || p.screen?.ocrText) {
+    systemLines.push(
+      '- Screen verification: inspect the attached screen image or <screen> text FIRST and cross-check it with <project_code> and <lectures>. If line numbers, filenames, or code on the screen differ from <project_code>, prioritize what is visibly on screen.'
+    )
+  }
   if (p.profile.customPrompt?.trim()) {
     systemLines.push(`- Custom user instruction: ${p.profile.customPrompt.trim().slice(0, 800)}`)
   }

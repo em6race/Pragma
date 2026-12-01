@@ -1,374 +1,474 @@
-import sys
-import queue
-import tkinter as tk
-from tkinter import ttk
+"""Non-focusing PySide6 stealth overlay with independent background alpha and Compact/Expanded views."""
 
-IS_WIN = sys.platform == "win32"
+from __future__ import annotations
 
-if IS_WIN:
-    import ctypes
+import re
+from typing import Callable
 
-_C_BG        = "#1a2233"
-_C_TITLEBAR  = "#151d2e"
-_C_BORDER    = "#2a9d8f"
-_C_TITLE_FG  = "#2ecc71"
-_C_TEXT      = "#e0e8f0"
-_C_CLOSE_FG  = "#e74c3c"
-_C_MENU_BG   = "#1e2d40"
-_C_MENU_FG   = "#c8d8e8"
-_C_MENU_SEL  = "#2a9d8f"
-_C_SLIDER_BG = "#0f1622"
-_C_SLIDER_FG = "#2a9d8f"
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizeGrip,
+    QTabWidget,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
 
-_OV_W         = 500
-_OV_ALPHA_MIN = 0.20
-_OV_ALPHA_DEF = 0.93
+from config import OverlaySettings
+from session.controller import AnswerState, AppSnapshot
+from ui.win32_utils import apply_window_stealth, sanitize_bounds
 
-_overlay_queue    = queue.Queue()
-_overlay_win      = None
-_overlay_label    = None
-_overlay_after    = None
-_overlay_root_ref = None
-_click_through    = False
-_drag_data        = {"x": 0, "y": 0}
-_overlay_alpha    = _OV_ALPHA_DEF
+_CODE_FENCE_RE = re.compile(r"```[\w+-]*\n([\s\S]*?)```", re.MULTILINE)
 
-def _apply_win32_obs_hide(hwnd: int):
-    GWL_EXSTYLE            = -20
-    WS_EX_LAYERED          = 0x00080000
-    WS_EX_TOOLWINDOW       = 0x00000080
-    WDA_EXCLUDEFROMCAPTURE = 0x00000011
 
-    user32 = ctypes.windll.user32
-    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-    user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
-                          style | WS_EX_LAYERED | WS_EX_TOOLWINDOW)
-    try:
-        user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
-    except Exception:
-        pass
+def _extract_code_blocks(text: str) -> list[str]:
+    return [m.group(1).strip() for m in _CODE_FENCE_RE.finditer(text or "") if m.group(1).strip()]
 
-def _set_click_through_win32(hwnd: int, enable: bool):
-    GWL_EXSTYLE       = -20
-    WS_EX_TRANSPARENT = 0x00000020
-    user32 = ctypes.windll.user32
-    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-    if enable:
-        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_TRANSPARENT)
-    else:
-        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT)
 
-def _get_hwnd(win) -> int:
-    hwnd = win.winfo_id()
-    try:
-        parent = ctypes.windll.user32.GetAncestor(hwnd, 2)
-        if parent and parent != 0:
-            return parent
-    except Exception:
-        pass
-    return hwnd
+def _split_say_and_points(say_text: str, points_text: str) -> tuple[str, list[str]]:
+    bullets: list[str] = []
+    for line in (points_text or "").splitlines():
+        s = line.strip()
+        if s.startswith(("•", "-", "*")):
+            bullets.append(s.lstrip("•-* ").strip())
+    return (say_text or "").strip(), bullets
 
-def _show_opacity_slider(root):
-    global _overlay_alpha
-    slider_win = tk.Toplevel(root)
-    slider_win.overrideredirect(True)
-    slider_win.attributes("-topmost", True)
-    slider_win.config(bg=_C_BORDER)
 
-    outer = tk.Frame(slider_win, bg=_C_BORDER, bd=0)
-    outer.pack(fill="both", expand=True, padx=1, pady=1)
-    inner = tk.Frame(outer, bg=_C_SLIDER_BG)
-    inner.pack(fill="both", expand=True)
+class StealthOverlay(QWidget):
+    """Always-on-top, non-focusing overlay excluded from capture where supported."""
 
-    header = tk.Frame(inner, bg=_C_TITLEBAR, height=24)
-    header.pack(fill="x")
-    header.pack_propagate(False)
+    answer_now_requested = Signal()
+    voice_screen_requested = Signal()
+    expand_toggled = Signal(bool)
+    bounds_changed = Signal(dict)
+    confirm_candidate_requested = Signal(str)
+    dismiss_candidate_requested = Signal(str)
 
-    tk.Label(header, text="🔆 Прозорість оверлея",
-             font=("Segoe UI", 9, "bold"), fg=_C_TITLE_FG, bg=_C_TITLEBAR,
-             padx=8).pack(side="left", pady=3)
+    COMPACT_MIN_H = 135
+    COMPACT_MAX_H = 440
 
-    close_lbl = tk.Label(header, text="✕",
-                         font=("Consolas", 10, "bold"),
-                         fg=_C_CLOSE_FG, bg=_C_TITLEBAR,
-                         padx=8, cursor="hand2")
-    close_lbl.pack(side="right", pady=2)
-    close_lbl.bind("<Button-1>", lambda e: slider_win.destroy())
-    close_lbl.bind("<Enter>",    lambda e: close_lbl.config(fg="#ff6b6b"))
-    close_lbl.bind("<Leave>",    lambda e: close_lbl.config(fg=_C_CLOSE_FG))
+    def __init__(self, settings: OverlaySettings, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._bg_alpha = max(0.15, min(1.0, float(settings.bg_alpha)))
+        self._font_scale = max(0.8, min(1.6, float(settings.font_scale)))
+        self._expanded = bool(settings.expanded)
+        self._protect_capture = bool(settings.protect_capture)
+        self._click_through = bool(settings.click_through)
 
-    body = tk.Frame(inner, bg=_C_SLIDER_BG, padx=14, pady=10)
-    body.pack(fill="x")
+        self._drag_offset: QPoint | None = None
+        self._last_snap: AppSnapshot | None = None
+        self._copied_timer = QTimer(self)
+        self._copied_timer.setSingleShot(True)
 
-    pct_var = tk.StringVar(value=f"{int(_overlay_alpha * 100)}%")
-    pct_lbl = tk.Label(body, textvariable=pct_var,
-                       font=("Consolas", 11, "bold"),
-                       fg=_C_BORDER, bg=_C_SLIDER_BG)
-    pct_lbl.pack(anchor="center", pady=(0, 4))
+        self._bounds_timer = QTimer(self)
+        self._bounds_timer.setSingleShot(True)
+        self._bounds_timer.setInterval(350)
+        self._bounds_timer.timeout.connect(self._emit_bounds)
 
-    style = ttk.Style(slider_win)
-    style.theme_use("clam")
-    style.configure("Opacity.Horizontal.TScale",
-                    background=_C_SLIDER_BG,
-                    troughcolor="#0d1a26",
-                    sliderlength=18,
-                    sliderrelief="flat")
+        self.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setMinimumSize(320, 120)
 
-    slider_var = tk.DoubleVar(value=_overlay_alpha * 100)
+        rect = sanitize_bounds(settings.bounds, QGuiApplication.screens())
+        self.setGeometry(rect)
 
-    def _on_slider(val):
-        global _overlay_alpha
-        v = float(val)
-        if v < _OV_ALPHA_MIN * 100:
-            v = _OV_ALPHA_MIN * 100
-            slider_var.set(v)
-        _overlay_alpha = round(v / 100, 2)
-        pct_var.set(f"{int(v)}%")
-        if _overlay_win:
-            cur = _overlay_win.attributes("-alpha")
-            if cur > 0:
-                _overlay_win.attributes("-alpha", _overlay_alpha)
+        self._build_ui()
+        self._apply_styles()
 
-    scale = ttk.Scale(body, from_=_OV_ALPHA_MIN * 100, to=100,
-                      orient="horizontal", length=220,
-                      variable=slider_var,
-                      command=_on_slider,
-                      style="Opacity.Horizontal.TScale")
-    scale.pack(fill="x", pady=(2, 6))
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(6)
 
-    apply_btn = tk.Button(body, text="Застосувати",
-                          font=("Segoe UI", 9),
-                          bg=_C_BORDER, fg="#ffffff",
-                          relief="flat", cursor="hand2",
-                          activebackground="#1e7a70",
-                          command=slider_win.destroy)
-    apply_btn.pack(pady=(2, 0))
+        # Header (drag handle)
+        self._header = QWidget()
+        self._header.setCursor(Qt.CursorShape.OpenHandCursor)
+        hl = QHBoxLayout(self._header)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(6)
 
-    slider_win.update_idletasks()
-    sw_w = slider_win.winfo_reqwidth()
-    sw_h = slider_win.winfo_reqheight()
-    if _overlay_win:
-        ox = _overlay_win.winfo_x()
-        oy = _overlay_win.winfo_y()
-        slider_win.geometry(f"{sw_w}x{sw_h}+{ox}+{oy - sw_h - 8}")
-    else:
-        scr_w = root.winfo_screenwidth()
-        scr_h = root.winfo_screenheight()
-        slider_win.geometry(f"{sw_w}x{sw_h}+{(scr_w - sw_w)//2}+{(scr_h - sw_h)//2}")
+        self._dot = QLabel("●")
+        self._dot.setFixedWidth(14)
+        self._state_lbl = QLabel("Готовий")
+        self._shield_lbl = QLabel("◈")
+        self._shield_lbl.setToolTip("WDA_EXCLUDEFROMCAPTURE")
+        self._shield_lbl.setStyleSheet("color: #2ea44f; font-size: 13px;")
 
-    slider_win.bind("<FocusOut>", lambda e: slider_win.destroy())
-    slider_win.focus_force()
+        self._btn_answer = self._make_head_btn("↵", "Відповісти зараз (Ctrl+Alt+Enter)", self.answer_now_requested.emit)
+        self._btn_vs = self._make_head_btn("👁", "Голос + Екран (Ctrl+Alt+G)", self.voice_screen_requested.emit)
+        self._btn_expand = self._make_head_btn("⤢", "Розгорнути / Згорнути (Ctrl+Alt+E)", self._on_toggle_expand)
+        self._btn_hide = self._make_head_btn("×", "Сховати (Ctrl+Alt+H)", self.hide)
 
-    if IS_WIN:
-        slider_win.update_idletasks()
-        hwnd = _get_hwnd(slider_win)
-        _apply_win32_obs_hide(hwnd)
+        hl.addWidget(self._dot)
+        hl.addWidget(self._state_lbl)
+        hl.addWidget(self._shield_lbl)
+        hl.addStretch(1)
+        hl.addWidget(self._btn_answer)
+        hl.addWidget(self._btn_vs)
+        hl.addWidget(self._btn_expand)
+        hl.addWidget(self._btn_hide)
+        root.addWidget(self._header)
 
-def _show_context_menu(event, win, root, stop_event):
-    global _click_through, _overlay_after
-    menu = tk.Toplevel(root)
-    menu.overrideredirect(True)
-    menu.attributes("-topmost", True)
-    menu.config(bg=_C_MENU_BG)
+        # Notice / Budget alert banner
+        self._notice_lbl = QLabel("")
+        self._notice_lbl.setWordWrap(True)
+        self._notice_lbl.setStyleSheet("color: #fbbf24; font-size: 11px; padding: 2px 4px;")
+        self._notice_lbl.hide()
+        root.addWidget(self._notice_lbl)
 
-    outer = tk.Frame(menu, bg=_C_BORDER, bd=1)
-    outer.pack(fill="both", expand=True)
-    inner = tk.Frame(outer, bg=_C_MENU_BG)
-    inner.pack(fill="both", expand=True, padx=1, pady=1)
+        # WaitingCard (when reading an answer and a new question arrives)
+        self._waiting_card = QFrame()
+        self._waiting_card.setStyleSheet(
+            "QFrame { background-color: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 6px; }"
+        )
+        wl = QHBoxLayout(self._waiting_card)
+        wl.setContentsMargins(8, 5, 8, 5)
+        wl.setSpacing(6)
+        self._waiting_lbl = QLabel("")
+        self._waiting_lbl.setWordWrap(True)
+        self._waiting_lbl.setStyleSheet("color: #fde68a; font-size: 12px; border: none; background: transparent;")
+        self._waiting_go = QPushButton("↵")
+        self._waiting_go.setFixedSize(26, 22)
+        self._waiting_go.setToolTip("Перейти до цього питання")
+        self._waiting_drop = QPushButton("×")
+        self._waiting_drop.setFixedSize(24, 22)
+        wl.addWidget(self._waiting_lbl, 1)
+        wl.addWidget(self._waiting_go)
+        wl.addWidget(self._waiting_drop)
+        self._waiting_card.hide()
+        root.addWidget(self._waiting_card)
 
-    items = [
-        ("Очистити",           lambda: _menu_clear(win)),
-        ("Сховати на 5 сек",   lambda: _menu_hide5(win)),
-        ("Клік наскрізь",      lambda: _menu_toggle_clickthrough(win)),
-        ("🔆 Прозорість...",   lambda: _show_opacity_slider(root)),
-        ("Закрити оверлей",    lambda: _menu_close(win, stop_event)),
-    ]
+        # Compact scrollable body
+        self._compact_scroll = QScrollArea()
+        self._compact_scroll.setWidgetResizable(True)
+        self._compact_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._compact_scroll.setStyleSheet("background: transparent;")
+        self._compact_inner = QWidget()
+        self._compact_inner.setStyleSheet("background: transparent;")
+        cil = QVBoxLayout(self._compact_inner)
+        cil.setContentsMargins(0, 2, 0, 2)
+        cil.setSpacing(6)
 
-    def _close_menu():
-        try: menu.destroy()
-        except: pass
+        self._q_lbl = QLabel("")
+        self._q_lbl.setWordWrap(True)
+        self._q_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._say_lbl = QLabel("")
+        self._say_lbl.setWordWrap(True)
+        self._say_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._points_lbl = QLabel("")
+        self._points_lbl.setWordWrap(True)
+        self._points_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-    for label, cmd in items:
-        if label == "Закрити оверлей":
-            sep = tk.Frame(inner, bg=_C_BORDER, height=1)
-            sep.pack(fill="x", padx=8, pady=2)
+        cil.addWidget(self._q_lbl)
+        cil.addWidget(self._say_lbl)
+        cil.addWidget(self._points_lbl)
+        cil.addStretch(1)
+        self._compact_scroll.setWidget(self._compact_inner)
+        root.addWidget(self._compact_scroll, 1)
 
-        lbl = tk.Label(inner, text=label, font=("Segoe UI", 10), fg=_C_MENU_FG, bg=_C_MENU_BG, anchor="w", padx=16, pady=5, cursor="hand2")
-        lbl.pack(fill="x")
+        # Expanded tabs
+        self._tabs = QTabWidget()
+        self._tabs.setStyleSheet(
+            """
+            QTabWidget::pane { border: none; background: transparent; }
+            QTabBar::tab { background: transparent; color: #9aa4b2; padding: 5px 10px; border-bottom: 2px solid transparent; }
+            QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #f59e0b; }
+            QTextBrowser { background: transparent; border: none; color: #e6edf3; }
+            """
+        )
+        self._tab_answer = QTextBrowser()
+        self._tab_answer.setOpenExternalLinks(False)
+        self._tab_code = QWidget()
+        self._tab_code_layout = QVBoxLayout(self._tab_code)
+        self._tab_code_layout.setContentsMargins(0, 4, 0, 0)
+        self._tab_code_browser = QTextBrowser()
+        self._btn_copy_code = QPushButton("Копіювати код")
+        self._btn_copy_code.clicked.connect(self._copy_latest_code)
+        self._copied_timer.timeout.connect(lambda: self._btn_copy_code.setText("Копіювати код"))
+        self._tab_code_layout.addWidget(self._tab_code_browser, 1)
+        self._tab_code_layout.addWidget(self._btn_copy_code, 0, Qt.AlignmentFlag.AlignRight)
 
-        def _make_cmd(c):
-            def _do(e=None):
-                _close_menu()
-                c()
-            return _do
+        self._tab_deep = QTextBrowser()
+        self._tab_tx = QTextBrowser()
 
-        lbl.bind("<Enter>",    lambda e, l=lbl: l.config(bg=_C_MENU_SEL, fg="#ffffff"))
-        lbl.bind("<Leave>",    lambda e, l=lbl: l.config(bg=_C_MENU_BG, fg=_C_MENU_FG))
-        lbl.bind("<Button-1>", _make_cmd(cmd))
+        self._tabs.addTab(self._tab_answer, "Відповідь")
+        self._tabs.addTab(self._tab_code, "Рядки / Код")
+        self._tabs.addTab(self._tab_deep, "Докладно")
+        self._tabs.addTab(self._tab_tx, "Транскрипт")
+        self._tabs.currentChanged.connect(self._on_tab_changed)
+        root.addWidget(self._tabs, 1)
 
-    menu.update_idletasks()
-    mw, mh = menu.winfo_reqwidth(), menu.winfo_reqheight()
-    sx, sy = event.x_root, event.y_root
-    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    if sx + mw > sw: sx = sw - mw - 4
-    if sy + mh > sh: sy = sh - mh - 4
-    menu.geometry(f"+{sx}+{sy}")
-    menu.bind("<FocusOut>", lambda e: _close_menu())
-    menu.focus_force()
+        # Footer provenance + resize grip
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        self._prov_lbl = QLabel("")
+        self._prov_lbl.setStyleSheet("color: #7c8596; font-size: 11px;")
+        self._grip = QSizeGrip(self)
+        self._grip.setFixedSize(14, 14)
+        footer.addWidget(self._prov_lbl, 1)
+        footer.addWidget(self._grip)
+        root.addLayout(footer)
 
-    if IS_WIN:
-        menu.update_idletasks()
-        hwnd = _get_hwnd(menu)
-        _apply_win32_obs_hide(hwnd)
+        self._sync_expand_visibility()
 
-def _menu_clear(win):
-    if _overlay_label: _overlay_label.config(text="")
-    if _overlay_after and win: win.after_cancel(_overlay_after)
-    if win: win.attributes("-alpha", 0.0)
+    def _make_head_btn(self, text: str, tip: str, cb: Callable[[], None]) -> QPushButton:
+        b = QPushButton(text)
+        b.setFixedSize(26, 22)
+        b.setToolTip(tip)
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        b.setStyleSheet(
+            "QPushButton { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); "
+            "border-radius: 5px; color: #cbd5e1; padding: 0px; font-weight: 600; }"
+            "QPushButton:hover { background: rgba(245,158,11,0.22); color: #ffffff; }"
+        )
+        b.clicked.connect(cb)
+        return b
 
-def _menu_hide5(win):
-    global _overlay_after
-    if win:
-        win.attributes("-alpha", 0.0)
-        if _overlay_after: win.after_cancel(_overlay_after)
-        def _show_back():
-            if win and _overlay_label and _overlay_label.cget("text"):
-                win.attributes("-alpha", _overlay_alpha)
-        _overlay_after = win.after(5000, _show_back)
+    def _apply_styles(self) -> None:
+        fs_say = int(round(16 * self._font_scale))
+        fs_body = int(round(13 * self._font_scale))
+        fs_q = int(round(12 * self._font_scale))
+        self._state_lbl.setStyleSheet("color: #cbd5e1; font-size: 12px; font-weight: 600;")
+        self._q_lbl.setStyleSheet(f"color: #94a3b8; font-size: {fs_q}px; font-style: italic;")
+        self._say_lbl.setStyleSheet(f"color: #ffffff; font-size: {fs_say}px; font-weight: 600;")
+        self._points_lbl.setStyleSheet(f"color: #e2e8f0; font-size: {fs_body}px;")
+        for tb in (self._tab_answer, self._tab_code_browser, self._tab_deep, self._tab_tx):
+            tb.setStyleSheet(f"background: transparent; border: none; color: #e6edf3; font-size: {fs_body}px;")
 
-def _menu_toggle_clickthrough(win):
-    global _click_through
-    _click_through = not _click_through
-    if IS_WIN and win:
-        hwnd = _get_hwnd(win)
-        _set_click_through_win32(hwnd, _click_through)
+    def apply_overlay_settings(self, st: OverlaySettings) -> None:
+        self._bg_alpha = max(0.15, min(1.0, float(st.bg_alpha)))
+        self._font_scale = max(0.8, min(1.6, float(st.font_scale)))
+        self._expanded = bool(st.expanded)
+        self._protect_capture = bool(st.protect_capture)
+        self._click_through = bool(st.click_through)
+        self._apply_styles()
+        self._sync_expand_visibility()
+        self._refresh_win32_flags()
+        self.update()
 
-def _menu_close(win, stop_event):
-    if win: win.attributes("-alpha", 0.0)
-    if stop_event: stop_event.set()
+    def set_click_through(self, enabled: bool) -> None:
+        self._click_through = enabled
+        self._refresh_win32_flags()
 
-def overlay_setup(root: tk.Tk, stop_event):
-    global _overlay_win, _overlay_label, _overlay_root_ref
-    _overlay_root_ref = root
+    def _refresh_win32_flags(self) -> None:
+        try:
+            hwnd = int(self.winId())
+            apply_window_stealth(
+                hwnd,
+                protect_capture=self._protect_capture,
+                no_activate=True,
+                click_through=self._click_through,
+            )
+        except Exception:
+            pass
 
-    win = tk.Toplevel(root)
-    win.overrideredirect(True)
-    win.attributes("-topmost", True)
-    win.attributes("-alpha", 0.0)
-    win.config(bg=_C_BORDER)
+    def showEvent(self, event) -> None:  # type: ignore[override]
+        super().showEvent(event)
+        self._refresh_win32_flags()
 
-    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    wh_init = 130
-    x, y = (sw - _OV_W) // 2, sh // 8
-    win.geometry(f"{_OV_W}x{wh_init}+{x}+{y}")
+    def show_inactive(self) -> None:
+        self.show()
+        self._refresh_win32_flags()
 
-    outer = tk.Frame(win, bg=_C_BORDER, bd=0)
-    outer.pack(fill="both", expand=True, padx=1, pady=1)
+    def paintEvent(self, event) -> None:  # type: ignore[override]
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        path = QPainterPath()
+        rect = QRect(1, 1, self.width() - 2, self.height() - 2)
+        path.addRoundedRect(rect, 10, 10)
+        alpha_byte = int(round(self._bg_alpha * 255))
+        painter.fillPath(path, QColor(15, 18, 25, alpha_byte))
+        painter.setPen(QPen(QColor(46, 56, 74, min(255, alpha_byte + 40)), 1.2))
+        painter.drawPath(path)
 
-    titlebar = tk.Frame(outer, bg=_C_TITLEBAR, height=26)
-    titlebar.pack(fill="x", side="top")
-    titlebar.pack_propagate(False)
+    def mousePressEvent(self, event) -> None:  # type: ignore[override]
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= 38:
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._header.setCursor(Qt.CursorShape.ClosedHandCursor)
 
-    title_icon = tk.Label(titlebar, text="⚡ SCREEN SOLVER OVERLAY", font=("Consolas", 9, "bold"), fg=_C_TITLE_FG, bg=_C_TITLEBAR, padx=8)
-    title_icon.pack(side="left", pady=3)
+    def mouseMoveEvent(self, event) -> None:  # type: ignore[override]
+        if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            self._bounds_timer.start()
 
-    opacity_btn = tk.Label(titlebar, text="🔆", font=("Consolas", 10), fg="#7ec8b8", bg=_C_TITLEBAR, padx=4, cursor="hand2")
-    opacity_btn.pack(side="right", pady=2, padx=2)
-    opacity_btn.bind("<Button-1>", lambda e: _show_opacity_slider(root))
-    opacity_btn.bind("<Enter>",    lambda e: opacity_btn.config(fg="#ffffff"))
-    opacity_btn.bind("<Leave>",    lambda e: opacity_btn.config(fg="#7ec8b8"))
+    def mouseReleaseEvent(self, event) -> None:  # type: ignore[override]
+        if self._drag_offset is not None:
+            self._drag_offset = None
+            self._header.setCursor(Qt.CursorShape.OpenHandCursor)
+            self._bounds_timer.start()
 
-    close_btn = tk.Label(titlebar, text="✕", font=("Consolas", 10, "bold"), fg=_C_CLOSE_FG, bg=_C_TITLEBAR, padx=8, cursor="hand2")
-    close_btn.pack(side="right", pady=2)
-    close_btn.bind("<Button-1>", lambda e: win.attributes("-alpha", 0.0))
-    close_btn.bind("<Enter>",    lambda e: close_btn.config(fg="#ff6b6b"))
-    close_btn.bind("<Leave>",    lambda e: close_btn.config(fg=_C_CLOSE_FG))
+    def resizeEvent(self, event) -> None:  # type: ignore[override]
+        super().resizeEvent(event)
+        if self._expanded:
+            self._bounds_timer.start()
 
-    body = tk.Frame(outer, bg=_C_BG)
-    body.pack(fill="both", expand=True)
+    def _emit_bounds(self) -> None:
+        g = self.geometry()
+        self.bounds_changed.emit({"x": g.x(), "y": g.y(), "w": g.width(), "h": g.height()})
 
-    lbl = tk.Label(body, text="", font=("Consolas", 13, "bold"), fg=_C_TEXT, bg=_C_BG, wraplength=_OV_W - 24, justify="left", padx=12, pady=10, anchor="nw")
-    lbl.pack(fill="both", expand=True)
+    def _on_toggle_expand(self) -> None:
+        self._expanded = not self._expanded
+        self._sync_expand_visibility()
+        self.expand_toggled.emit(self._expanded)
+        if self._expanded:
+            self.resize(max(self.width(), 540), max(self.height(), 460))
+        else:
+            self._fit_compact_height()
 
-    def _drag_start(e):
-        _drag_data["x"], _drag_data["y"] = e.x, e.y
-    def _drag_motion(e):
-        dx, dy = e.x - _drag_data["x"], e.y - _drag_data["y"]
-        win.geometry(f"+{win.winfo_x() + dx}+{win.winfo_y() + dy}")
+    def _sync_expand_visibility(self) -> None:
+        self._compact_scroll.setVisible(not self._expanded)
+        self._tabs.setVisible(self._expanded)
+        self._btn_expand.setText("▭" if self._expanded else "⤢")
 
-    for w in (titlebar, title_icon, body, lbl):
-        w.bind("<ButtonPress-1>", _drag_start)
-        w.bind("<B1-Motion>",     _drag_motion)
+    def _on_tab_changed(self, idx: int) -> None:
+        if idx == 2 and self._last_snap and "deep" not in self._last_snap.answers:
+            # Trigger deep answer lazily when user opens Докладно tab
+            self.expand_toggled.emit(True)
 
-    for w in (win, outer, titlebar, title_icon, body, lbl):
-        w.bind("<Button-3>", lambda e: _show_context_menu(e, win, root, stop_event))
+    def scroll_step(self, direction: int) -> None:
+        bar = self._compact_scroll.verticalScrollBar() if not self._expanded else self._tab_answer.verticalScrollBar()
+        bar.setValue(bar.value() + direction * 110)
 
-    if IS_WIN:
-        win.update_idletasks()
-        _apply_win32_obs_hide(_get_hwnd(win))
+    def _fit_compact_height(self) -> None:
+        if self._expanded:
+            return
+        self._compact_inner.adjustSize()
+        content_h = self._compact_inner.sizeHint().height()
+        chrome_h = 84 + (36 if self._waiting_card.isVisible() else 0) + (24 if self._notice_lbl.isVisible() else 0)
+        want_h = max(self.COMPACT_MIN_H, min(self.COMPACT_MAX_H, content_h + chrome_h))
+        if abs(want_h - self.height()) > 8:
+            self.resize(self.width(), want_h)
 
-    _overlay_win, _overlay_label = win, lbl
+    def _copy_latest_code(self) -> None:
+        if not self._last_snap:
+            return
+        all_texts = [a.text for a in self._last_snap.answers.values() if a.text]
+        blocks = []
+        for t in all_texts:
+            blocks.extend(_extract_code_blocks(t))
+        text_to_copy = "\n\n".join(blocks) if blocks else self._tab_code_browser.toPlainText()
+        if text_to_copy:
+            QApplication.clipboard().setText(text_to_copy)
+            self._btn_copy_code.setText("Скопійовано ✓")
+            self._copied_timer.start(1500)
 
-def overlay_tick(root: tk.Tk):
-    global _overlay_after
-    try:
-        while True:
-            item     = _overlay_queue.get_nowait()
-            text     = item["text"]
-            duration = item.get("duration", 9)
+    def update_snapshot(self, snap: AppSnapshot) -> None:
+        self._last_snap = snap
+        state_map = {
+            "listening": ("#2ea44f", "Слухаю…"),
+            "partial_transcript": ("#2ea44f", "Розпізнаю…"),
+            "question_candidate": ("#f59e0b", "Можливе питання"),
+            "question_confirmed": ("#f59e0b", "Питання"),
+            "generating": ("#38bdf8", "Генерую…"),
+            "answer_ready": ("#2ea44f", "Відповідь готова"),
+            "paused": ("#f59e0b", "Пауза"),
+            "stopped": ("#64748b", "Зупинено"),
+            "idle": ("#64748b", "Готовий"),
+            "error": ("#e5534b", "Помилка"),
+        }
+        dot_color, state_text = state_map.get(snap.conv_state, ("#64748b", snap.conv_state))
+        self._dot.setStyleSheet(f"color: {dot_color}; font-size: 13px;")
+        self._state_lbl.setText(state_text)
+        self._shield_lbl.setVisible(snap.protection_ok)
 
-            if _overlay_win and _overlay_label:
-                _overlay_label.config(text=text)
-                char_per_line = max(1, (_OV_W - 24) // 8)
-                raw_lines = text.split("\n")
-                total_lines = sum(max(1, (len(l) + char_per_line - 1) // char_per_line) for l in raw_lines)
-                new_h = 26 + max(50, min(300, total_lines * 22 + 20)) + 2
-                _overlay_win.geometry(f"{_OV_W}x{new_h}+{_overlay_win.winfo_x()}+{_overlay_win.winfo_y()}")
-                _overlay_win.attributes("-alpha", _overlay_alpha)
+        notice = snap.budget_blocked or snap.notice
+        if notice:
+            self._notice_lbl.setText(notice)
+            self._notice_lbl.show()
+        else:
+            self._notice_lbl.hide()
 
-                if _overlay_after:
-                    _overlay_win.after_cancel(_overlay_after)
-                def _hide(w=_overlay_win):
-                    if w: w.attributes("-alpha", 0.0)
-                _overlay_after = _overlay_win.after(duration * 1000, _hide)
-    except queue.Empty:
-        pass
-    root.after(50, lambda: overlay_tick(root))
+        # WaitingCard / Candidate
+        wait_item = snap.waiting or (snap.candidates[-1] if snap.candidates and not snap.active_question else None)
+        if wait_item:
+            prefix = "Наступне питання: " if wait_item.held else "Почуто (натисніть ↵): "
+            self._waiting_lbl.setText(f"{prefix}{wait_item.text}")
+            qid = wait_item.question_id
+            try:
+                self._waiting_go.clicked.disconnect()
+                self._waiting_drop.clicked.disconnect()
+            except Exception:
+                pass
+            self._waiting_go.clicked.connect(lambda _=False, q=qid: self.confirm_candidate_requested.emit(q))
+            self._waiting_drop.clicked.connect(lambda _=False, q=qid: self.dismiss_candidate_requested.emit(q))
+            self._waiting_card.show()
+        else:
+            self._waiting_card.hide()
 
-def overlay_show(text: str, duration: int = 9):
-    _overlay_queue.put({"text": text, "duration": duration})
+        # Question & Answers
+        q = snap.active_question
+        if q:
+            self._q_lbl.setText(f"« {q.text}")
+            self._q_lbl.show()
+        elif snap.partial_text:
+            self._q_lbl.setText(f"🎙 {snap.partial_text} …")
+            self._q_lbl.show()
+        else:
+            self._q_lbl.hide()
 
+        ans_map = snap.answers
+        say_ans = ans_map.get("say") or ans_map.get("screen") or ans_map.get("line_breakdown")
+        pts_ans = ans_map.get("points")
+        deep_ans = ans_map.get("deep")
+
+        if say_ans and say_ans.error_message:
+            self._say_lbl.setText(f"⚠ {say_ans.error_message}")
+            self._points_lbl.setText("")
+        else:
+            say_txt, bullets = _split_say_and_points(say_ans.text if say_ans else "", pts_ans.text if pts_ans else "")
+            self._say_lbl.setText(say_txt or ("Думаю…" if snap.conv_state == "generating" else ""))
+            self._points_lbl.setText("\n".join(f"• {b}" for b in bullets) if bullets else (pts_ans.text if pts_ans and not bullets else ""))
+
+        # Provenance footer
+        prov_ans: AnswerState | None = say_ans or pts_ans or deep_ans
+        if prov_ans and prov_ans.model:
+            parts = [prov_ans.model]
+            if prov_ans.first_token_ms is not None:
+                parts.append(f"{prov_ans.first_token_ms / 1000.0:.1f} с")
+            if prov_ans.status == "done":
+                if prov_ans.cost_usd is None:
+                    parts.append("ціна невідома")
+                elif prov_ans.cost_usd == 0.0:
+                    parts.append("локально")
+                else:
+                    parts.append(f"${prov_ans.cost_usd:.4f}")
+            self._prov_lbl.setText(" · ".join(parts))
+        else:
+            self._prov_lbl.setText("")
+
+        # Expanded tabs content
+        self._tab_answer.setPlainText("\n\n".join(x for x in (self._say_lbl.text(), self._points_lbl.text()) if x))
+        lb = ans_map.get("line_breakdown") or ans_map.get("screen") or deep_ans
+        code_blocks = _extract_code_blocks("\n".join(a.text for a in ans_map.values() if a.text))
+        if lb and lb.text:
+            self._tab_code_browser.setPlainText(lb.text)
+        elif code_blocks:
+            self._tab_code_browser.setPlainText("\n\n---\n\n".join(code_blocks))
+        else:
+            self._tab_code_browser.setPlainText("Поки немає розбору коду або рядків.")
+
+        self._tab_deep.setPlainText(deep_ans.text if deep_ans and deep_ans.text else "Натисніть Ctrl+Alt+E або відкрийте цю вкладку для докладного розбору.")
+        tx_lines = [f"[{s['source']}] {s['text']}" for s in snap.transcript[-20:]]
+        self._tab_tx.setPlainText("\n".join(tx_lines) if tx_lines else "Транскрипт порожній.")
+
+        if not self._expanded:
+            self._fit_compact_height()
+
+
+# Legacy no-op compatibility helper
 def choose_output_mode() -> str:
-    result = ["telegram"]
-    root = tk.Tk()
-    root.title("Pragma — режим виводу")
-    root.resizable(False, False)
-    root.attributes("-topmost", True)
-    width, height = 420, 200
-    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    root.geometry(f"{width}x{height}+{(sw - width) // 2}+{(sh - height) // 2}")
-
-    tk.Label(root, text="📤 Як показувати відповідь?", font=("Arial", 13, "bold")).pack(pady=12)
-    frame = tk.Frame(root)
-    frame.pack(pady=4)
-
-    desc_var = tk.StringVar(value="")
-    tk.Label(root, textvariable=desc_var, font=("Arial", 8), fg="gray", wraplength=390, justify="center").pack(pady=4)
-
-    def select(choice):
-        result[0] = choice
-        root.destroy()
-
-    btn_tg = tk.Button(frame, text="📱 Telegram", width=16, font=("Arial", 11), command=lambda: select("telegram"))
-    btn_tg.pack(side=tk.LEFT, padx=10)
-    btn_tg.bind("<Enter>", lambda e: desc_var.set("Відповідь надсилається у Telegram"))
-    btn_tg.bind("<Leave>", lambda e: desc_var.set(""))
-
-    btn_ov = tk.Button(frame, text="🪟 Overlay", width=16, font=("Arial", 11), command=lambda: select("overlay"))
-    btn_ov.pack(side=tk.LEFT, padx=10)
-    btn_ov.bind("<Enter>", lambda e: desc_var.set("Вікно поверх екрану + Telegram"))
-    btn_ov.bind("<Leave>", lambda e: desc_var.set(""))
-
-    root.protocol("WM_DELETE_WINDOW", lambda: select("telegram"))
-    root.mainloop()
-    return result[0]
+    return "both"

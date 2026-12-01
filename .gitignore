@@ -1,3 +1,11 @@
 .env
+.venv/
 .vs/
-__pycache__
+__pycache__/
+*.pyc
+.pytest_cache/
+graphify-out/
+history.log
+*.db
+*.db-wal
+*.db-shm

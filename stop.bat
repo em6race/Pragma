@@ -1,5 +1,13 @@
 @echo off
-taskkill /F /FI "IMAGENAME eq pythonw.exe" 2>nul
-taskkill /F /FI "IMAGENAME eq python.exe" 2>nul
-echo Wrata зупинена.
+set "PID_FILE=%APPDATA%\Pragma\pragma.pid"
+if exist "%PID_FILE%" (
+    set /p PRAGMA_PID=<"%PID_FILE%"
+    if defined PRAGMA_PID (
+        taskkill /F /PID %PRAGMA_PID% >nul 2>&1
+    )
+    del /F /Q "%PID_FILE%" >nul 2>&1
+    echo Pragma зупинена.
+) else (
+    echo Pragma не запущена ^(PID-файл не знайдено^).
+)
 timeout /t 2 >nul

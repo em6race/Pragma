@@ -1,258 +1,307 @@
-import sys
+"""Application entry point wiring storage, controller, PySide6 UI, hotkeys, and Telegram."""
+
+from __future__ import annotations
+
 import os
-import time
-import base64
+import sys
 import threading
-import queue
-import tkinter as tk
+from pathlib import Path
 
-import config
-from config import HOTKEY, QUIT_HOTKEY, PROVIDER_ORDER
-import bot
-import overlay
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QApplication
+
 import capture
-import llm
+from asr.assets import AsrAssets
+from bot import TelegramBridge
+from budget.budget import BudgetManager
+from config import SettingsStore, get_app_data_dir
+from net.guard import NetGuard
+from overlay import StealthOverlay
+from providers.registry import ProviderRegistry
+from session.controller import AppSnapshot, SessionController
+from storage.db import PragmaDB
+from storage.secrets import SecretStore
+from ui.dashboard import DashboardWindow
+from ui.picker import RegionPickerOverlay
+from ui.tray import PragmaTray
+from ui.win32_utils import display_protection_supported
 
-# Global state
-_stop = threading.Event()
-_cancel_event = threading.Event()
-_task_queue = queue.Queue()
-_task_lock = threading.Lock()
-_worker_running = False
-_thinking_msg_id = None
-OUTPUT_MODE = "telegram"
-AI_PROVIDER = "mistral"
 
-def _provider_emoji(p):
-    return {"mistral": "⚡", "gemini": "✨", "openai": "🧠", "anthropic": "🎭"}.get(p, "🤖")
+class _QtSignalBus(QObject):
+    """Marshals background-thread callbacks safely onto the Qt GUI thread."""
 
-def _build_status_text(token_status=None):
-    p = AI_PROVIDER
-    mode_icon = "📱" if OUTPUT_MODE == "telegram" else "🪟"
-    lines = [
-        f"{_provider_emoji(p)} Активна модель: {p.upper()}",
-        f"{mode_icon} Режим виводу: {OUTPUT_MODE.upper()}",
-    ]
-    if token_status:
-        lines.append("\n💳 Стан токенів:")
-        for name in PROVIDER_ORDER:
-            ok = token_status.get(name)
-            lines.append(f"  {'✅' if ok else '❌'} {name.upper()}: {'є' if ok else 'немає/вичерпані'}")
-    lines.append(f"\n⌨️ Гаряча клавіша: {HOTKEY}")
-    return "\n".join(lines)
+    snapshot_updated = Signal(object)
+    hotkey_triggered = Signal(str)
+    tg_fast_snap = Signal()
+    tg_stop_app = Signal()
 
-def _switch_model():
-    global AI_PROVIDER
-    idx = PROVIDER_ORDER.index(AI_PROVIDER) if AI_PROVIDER in PROVIDER_ORDER else 0
-    AI_PROVIDER = PROVIDER_ORDER[(idx + 1) % len(PROVIDER_ORDER)]
 
-def _notify(text: str):
-    global _thinking_msg_id
-    msg_id = bot.send_with_cancel_button(text)
-    with _task_lock:
-        if "Думаю" in text:
-            _thinking_msg_id = msg_id
-    if OUTPUT_MODE == "overlay":
-        overlay.overlay_show(text, duration=6)
+def _write_pid_file(data_dir: Path) -> Path:
+    pid_path = data_dir / "pragma.pid"
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+    return pid_path
 
-def _deliver_answer(text: str, provider: str):
-    global _thinking_msg_id
-    emoji = _provider_emoji(provider)
-    full  = f"{emoji} [{provider.upper()}]\n{text}"
-    with _task_lock:
-        mid = _thinking_msg_id
-        _thinking_msg_id = None
-    if mid:
-        bot.edit_message(mid, full)
-    else:
-        bot.send_message(full)
-    if OUTPUT_MODE == "overlay":
-        overlay.overlay_show(f"{emoji} {text}", duration=12)
 
-def _run_task_queue():
-    global _worker_running, _thinking_msg_id, AI_PROVIDER
-    _worker_running = True
-    while True:
+def _remove_pid_file(pid_path: Path) -> None:
+    try:
+        if pid_path.exists() and pid_path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            pid_path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def main() -> int:
+    capture.enable_dpi_awareness()
+    data_dir = get_app_data_dir()
+    pid_path = _write_pid_file(data_dir)
+
+    secrets = SecretStore(data_dir / "secrets.bin")
+    store = SettingsStore(data_dir, secrets)
+    store.import_from_dotenv(Path(__file__).resolve().parent / ".env")
+    db = PragmaDB(data_dir / "pragma.db")
+
+    guard = NetGuard()
+    budget = BudgetManager(db)
+    registry = ProviderRegistry(store, secrets, guard)
+    asr_assets = AsrAssets(data_dir / "asr", guard)
+    vad_path = Path(__file__).resolve().parent / "resources" / "silero_vad.onnx"
+
+    controller = SessionController(
+        settings_store=store,
+        db=db,
+        registry=registry,
+        guard=guard,
+        budget=budget,
+        asr_assets=asr_assets,
+        vad_model_path=vad_path,
+        protection_check=display_protection_supported,
+    )
+
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+
+    st = store.get()
+    overlay = StealthOverlay(st.overlay)
+    dashboard = DashboardWindow(
+        store=store,
+        db=db,
+        registry=registry,
+        controller=controller,
+        asr_assets=asr_assets,
+    )
+    tray = PragmaTray()
+    tray.show()
+
+    bus = _QtSignalBus()
+    active_picker: list[RegionPickerOverlay] = []
+
+    def open_region_picker() -> None:
+        if active_picker:
+            return
+        cur_st = store.get()
+        ov_visible = overlay.isVisible()
+        if ov_visible and not (cur_st.overlay.protect_capture and display_protection_supported()):
+            overlay.hide()
+
         try:
-            image_b64, image_bytes = _task_queue.get(timeout=0.3)
-        except queue.Empty:
-            _worker_running = False
+            img, mon = capture.capture_monitor_image(cur_st.demo_monitor_index)
+        except Exception as exc:
+            controller.set_notice(f"Не вдалося захопити екран: {exc}")
+            if ov_visible:
+                overlay.show_inactive()
             return
 
-        _cancel_event.clear()
-        queue_size = _task_queue.qsize()
-        label = f"📸 [{_provider_emoji(AI_PROVIDER)} {AI_PROVIDER.upper()}] Думаю..."
-        if queue_size > 0:
-            label += f"\n📋 Ще в черзі: {queue_size}"
+        has_vis = bool(registry.resolve("vision", cur_st))
+        picker = RegionPickerOverlay(
+            img,
+            mon,
+            protect_capture=cur_st.overlay.protect_capture,
+            has_vision=has_vis,
+        )
+        active_picker.append(picker)
 
+        def cleanup() -> None:
+            if picker in active_picker:
+                active_picker.remove(picker)
+            if ov_visible:
+                overlay.show_inactive()
+
+        def on_submit(png_bytes: bytes, task: str) -> None:
+            cleanup()
+            overlay.show_inactive()
+            controller.submit_screen_capture(png_bytes, task=task)  # type: ignore[arg-type]
+
+        picker.submitted.connect(on_submit)
+        picker.cancelled.connect(cleanup)
+        picker.show()
+
+    def do_fast_snap() -> None:
+        cur_st = store.get()
         try:
-            _notify(label)
-            # Try providers with fallback
-            answer = None
-            provider = AI_PROVIDER
-            tried = set()
-            while provider and provider not in tried:
-                tried.add(provider)
-                if _cancel_event.is_set():
-                    raise Exception("__cancelled__")
-                try:
-                    answer = llm.process_task(image_b64, image_bytes, provider)
-                    AI_PROVIDER = provider
-                    break
-                except Exception as e:
-                    if str(e) == "__cancelled__":
-                        raise
-                    print(f"Provider {provider} failed: {e}")
-                    next_p = llm.get_next_provider(provider)
-                    if next_p:
-                        _notify(f"⚠️ {provider.upper()} помилка.\nПереключаюсь на {next_p.upper()}...")
-                        provider = next_p
-                    else:
-                        raise Exception("❌ Обидва провайдери вичерпали ліміт токенів або недоступні.")
-            
-            _deliver_answer(answer, provider)
-            
-        except Exception as e:
-            with _task_lock:
-                mid = _thinking_msg_id
-                _thinking_msg_id = None
-            if str(e) == "__cancelled__":
-                if mid: bot.edit_message(mid, "⏹ Скасовано.")
-                else: bot.send_message("⏹ Скасовано.")
-            else:
-                msg = f"❗ Помилка: {e}"
-                if mid: bot.edit_message(mid, msg)
-                else: bot.send_message(msg)
-        finally:
-            _task_queue.task_done()
+            img, _ = capture.capture_monitor_image(cur_st.demo_monitor_index)
+            png = capture.prepare_image_for_llm(img)
+            if cur_st.output_mode in ("overlay", "both"):
+                overlay.show_inactive()
+            controller.submit_screen_capture(png, task="explain")
+        except Exception as exc:
+            controller.set_notice(f"Помилка швидкого скріну: {exc}")
 
-def on_trigger_action():
-    global _worker_running
-    try:
-        buf = capture.make_screenshot()
-        image_bytes = buf.read()
-        image_b64 = base64.b64encode(image_bytes).decode()
-        _task_queue.put((image_b64, image_bytes))
-        with _task_lock:
-            if not _worker_running:
-                threading.Thread(target=_run_task_queue, daemon=True).start()
-    except Exception as e:
-        bot.send_message(f"❗ Не вдалося зробити скриншот: {e}")
+    def toggle_overlay() -> None:
+        if overlay.isVisible():
+            overlay.hide()
+        else:
+            overlay.show_inactive()
 
-def telegram_polling_loop():
-    offset = 0
-    init_data = bot.get_updates(offset=-1, timeout=5)
-    if init_data and init_data.get("result"):
-        offset = init_data["result"][-1]["update_id"] + 1
+    def toggle_clickthrough() -> None:
+        cur = not store.get().overlay.click_through
+        store.patch(overlay={"click_through": cur})
+        overlay.set_click_through(cur)
+        controller.set_notice(f"Клік наскрізь: {'УВІМК' if cur else 'ВИМК'}")
 
-    token_status = {}
-    def _check_bg():
-        nonlocal token_status
-        token_status = llm.check_tokens()
-    t = threading.Thread(target=_check_bg, daemon=True)
-    t.start()
-    t.join(timeout=15)
+    def do_panic() -> None:
+        controller.panic()
+        overlay.hide()
+        for p in list(active_picker):
+            p.close()
+        if store.get().overlay.panic_quits:
+            do_quit()
 
-    mode_icon = "📱" if OUTPUT_MODE == "telegram" else "🪟"
-    bot.send_reply_keyboard(f"🤖 Pragma — активна!\n{mode_icon} Режим: {OUTPUT_MODE.upper()}\n\n{_build_status_text(token_status or None)}")
+    def do_quit() -> None:
+        tg_bridge.stop()
+        controller.stop_session()
+        dashboard.set_quitting()
+        tray.hide()
+        if sys.platform == "win32":
+            try:
+                import keyboard
 
-    while not _stop.is_set():
-        data = bot.get_updates(offset=offset)
-        if not data or not data.get("result"):
-            time.sleep(0.5)
-            continue
-        
-        for update in data["result"]:
-            offset = update["update_id"] + 1
+                keyboard.unhook_all()
+            except Exception:
+                pass
+        db.close()
+        _remove_pid_file(pid_path)
+        app.quit()
 
-            cb = update.get("callback_query")
-            if cb:
-                if cb.get("data") == "cancel_task":
-                    _cancel_event.set()
-                    while not _task_queue.empty():
-                        try:
-                            _task_queue.get_nowait()
-                            _task_queue.task_done()
-                        except queue.Empty: break
-                    bot.answer_callback(cb["id"], "⏹ Скасовано")
-                continue
+    # Wire overlay, dashboard, tray, controller signals cleanly on Qt main thread
+    def on_snapshot(snap: AppSnapshot) -> None:
+        overlay.update_snapshot(snap)
+        dashboard.update_snapshot(snap)
+        tray.update_state(snap.active, snap.paused)
+        cur_st = store.get()
+        if (
+            cur_st.output_mode in ("overlay", "both")
+            and (snap.conv_state == "generating" or snap.waiting or snap.answers)
+            and not overlay.isVisible()
+            and snap.active
+        ):
+            overlay.show_inactive()
 
-            message = update.get("message")
-            if message:
-                text = message.get("text", "")
-                if text == "📸 Зробити скрін":
-                    on_trigger_action()
-                elif text == "🔄 Змінити модель":
-                    _switch_model()
-                    bot.send_reply_keyboard(f"Модель змінено на {_provider_emoji(AI_PROVIDER)} {AI_PROVIDER.upper()} ✅")
-                elif text == "ℹ️ Статус":
-                    bot.send_message("🔍 Перевіряю токени...")
-                    bot.send_reply_keyboard(_build_status_text(llm.check_tokens()))
-                elif text == "❌ Зупинити бот":
-                    bot.send_message("🛑 Бот зупиняється...")
-                    _stop.set()
-                elif text in ("/start", "/menu"):
-                    bot.send_reply_keyboard("Панель керування 👇")
-        time.sleep(0.2)
+    bus.snapshot_updated.connect(on_snapshot, Qt.ConnectionType.QueuedConnection)
+    controller.subscribe(lambda s: bus.snapshot_updated.emit(s))
 
-def _quit_gracefully():
-    bot.send_message("🛑 Бот зупинено хоткеєм.")
-    _stop.set()
+    overlay.answer_now_requested.connect(lambda: controller.answer_now(with_screen=False))
+    overlay.voice_screen_requested.connect(lambda: controller.answer_now(with_screen=True))
+    overlay.confirm_candidate_requested.connect(controller.confirm_candidate)
+    overlay.dismiss_candidate_requested.connect(controller.dismiss_candidate)
+    overlay.expand_toggled.connect(
+        lambda exp: (
+            store.patch(overlay={"expanded": exp}),
+            controller.expand_deep() if exp else None,
+        )
+    )
+    overlay.bounds_changed.connect(lambda b: store.patch(overlay={"bounds": b}))
 
-def setup_hotkeys_thread():
-    if sys.platform == "win32":
-        import keyboard
-        keyboard.add_hotkey(HOTKEY, on_trigger_action, suppress=True)
-        keyboard.add_hotkey(QUIT_HOTKEY, _quit_gracefully, suppress=True)
-        _stop.wait()
-        keyboard.unhook_all()
-    else:
-        from pynput import keyboard as kb
-        def _to_pynput(h):
-            parts = h.split("+")
-            return "+".join(p if len(p) == 1 else f"<{p}>" for p in parts)
-        h_trigger = kb.HotKey(kb.HotKey.parse(_to_pynput(HOTKEY)), on_trigger_action)
-        h_quit    = kb.HotKey(kb.HotKey.parse(_to_pynput(QUIT_HOTKEY)), _quit_gracefully)
-        def on_press(key):
-            try: h_trigger.press(listener.canonical(key))
-            except: pass
-            try: h_quit.press(listener.canonical(key))
-            except: pass
-        def on_release(key):
-            try: h_trigger.release(listener.canonical(key))
-            except: pass
-            try: h_quit.release(listener.canonical(key))
-            except: pass
-        with kb.Listener(on_press=on_press, on_release=on_release) as listener:
-            _stop.wait()
+    dashboard.toggle_overlay_requested.connect(toggle_overlay)
+    tray.open_dashboard_requested.connect(lambda: (dashboard.show(), dashboard.raise_(), dashboard.activateWindow()))
+    tray.toggle_overlay_requested.connect(toggle_overlay)
+    tray.toggle_session_requested.connect(controller.toggle_pause)
+    tray.snap_region_requested.connect(open_region_picker)
+    tray.panic_requested.connect(do_panic)
+    tray.quit_requested.connect(do_quit)
 
-def main():
-    global OUTPUT_MODE
-    if sys.platform == "win32":
-        import ctypes
-        ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), 0)
+    def handle_hotkey(action: str) -> None:
+        cur_st = store.get()
+        if action == "answer_now":
+            if cur_st.output_mode in ("overlay", "both"):
+                overlay.show_inactive()
+            controller.answer_now(with_screen=False)
+        elif action == "answer_voice_screen":
+            if cur_st.output_mode in ("overlay", "both"):
+                overlay.show_inactive()
+            controller.answer_now(with_screen=True)
+        elif action == "snap_region":
+            open_region_picker()
+        elif action == "snap_fast":
+            do_fast_snap()
+        elif action == "toggle_overlay":
+            toggle_overlay()
+        elif action == "toggle_clickthrough":
+            toggle_clickthrough()
+        elif action == "toggle_listen":
+            controller.toggle_pause()
+        elif action == "expand":
+            if not overlay.isVisible():
+                overlay.show_inactive()
+            overlay._on_toggle_expand()
+        elif action == "scroll_up":
+            overlay.scroll_step(-1)
+        elif action == "scroll_down":
+            overlay.scroll_step(1)
+        elif action == "panic":
+            do_panic()
 
-    OUTPUT_MODE = overlay.choose_output_mode()
+    bus.hotkey_triggered.connect(handle_hotkey, Qt.ConnectionType.QueuedConnection)
 
-    threading.Thread(target=telegram_polling_loop, daemon=True).start()
-    threading.Thread(target=setup_hotkeys_thread, daemon=True).start()
+    def register_hotkeys() -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            import keyboard
 
-    if OUTPUT_MODE == "overlay":
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-alpha", 0.0)
-        root.overrideredirect(True)
-        overlay.overlay_setup(root, _stop)
-        root.after(50, lambda: overlay.overlay_tick(root))
-        def _check_stop():
-            if _stop.is_set(): root.quit()
-            else: root.after(200, _check_stop)
-        root.after(200, _check_stop)
-        root.mainloop()
-    else:
-        _stop.wait()
+            keyboard.unhook_all()
+            hk = store.get().shortcuts
+            mapping = {
+                "answer_now": hk.answer_now,
+                "answer_voice_screen": hk.answer_voice_screen,
+                "snap_region": hk.snap_region,
+                "snap_fast": hk.snap_fast,
+                "toggle_overlay": hk.toggle_overlay,
+                "toggle_clickthrough": hk.toggle_clickthrough,
+                "toggle_listen": hk.toggle_listen,
+                "expand": hk.expand,
+                "scroll_up": hk.scroll_up,
+                "scroll_down": hk.scroll_down,
+                "panic": hk.panic,
+            }
+            for act, combo in mapping.items():
+                if combo:
+                    try:
+                        keyboard.add_hotkey(combo, lambda a=act: bus.hotkey_triggered.emit(a), suppress=True)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
 
-    sys.exit(0)
+    register_hotkeys()
+    dashboard.hotkeys_updated.connect(lambda: (register_hotkeys(), overlay.apply_overlay_settings(store.get().overlay)))
+
+    bus.tg_fast_snap.connect(do_fast_snap, Qt.ConnectionType.QueuedConnection)
+    bus.tg_stop_app.connect(do_quit, Qt.ConnectionType.QueuedConnection)
+
+    tg_bridge = TelegramBridge(
+        store=store,
+        db=db,
+        controller=controller,
+        on_snap_fast=lambda: bus.tg_fast_snap.emit(),
+        on_stop_app=lambda: bus.tg_stop_app.emit(),
+    )
+    tg_bridge.start()
+
+    dashboard.show()
+    exit_code = app.exec()
+    _remove_pid_file(pid_path)
+    return exit_code
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

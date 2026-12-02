@@ -538,11 +538,31 @@ describe('Security & ScreenAwareDefense hardening', () => {
       })
       mgr.answerNow('say', 'hotkey')
       const t1 = Date.now()
-      while (calls.length < 2) {
-        if (Date.now() - t1 > 2000) throw new Error('timeout waiting for second say answer')
+      while (calls.length < 4) {
+        if (Date.now() - t1 > 2000) throw new Error('timeout waiting for second say+points answer')
         await new Promise((r) => setTimeout(r, 10))
       }
       expect(captureAutoScreen).toHaveBeenCalledTimes(1)
+
+      // Line-number question automatically triggers screen capture even when screenAwareDefense is false
+      mgr.onSegment({
+        sessionId: mgr.snap.sessionId!,
+        segmentId: 'seg-3',
+        source: 'remote',
+        startMs: 9000,
+        endMs: 10500,
+        text: 'Čo je na riadku 27?',
+        isFinal: true,
+        lang: 'sk'
+      })
+      mgr.answerNow('say', 'hotkey')
+      const t2 = Date.now()
+      while (calls.length < 6) {
+        if (Date.now() - t2 > 2000) throw new Error('timeout waiting for line-number screen answer')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(captureAutoScreen).toHaveBeenCalledTimes(2)
+      expect(String(calls[4].messages[calls[4].messages.length - 1].content)).toContain('worker.c line 123 fork()')
     } finally {
       try {
         rmSync(dir, { recursive: true, force: true })

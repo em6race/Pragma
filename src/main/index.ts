@@ -1095,6 +1095,9 @@ app.whenReady().then(() => {
     },
     settleSpeech: (sources) => settler.settle(sources),
     captureAutoScreen: () => captureAutoScreenContext(screenCtx()),
+    showOverlay: () => {
+      if (overlay && !overlay.isVisible()) overlay.showInactive()
+    },
     outcome: (providerId, model, ok) => {
       const key = `${providerId}/${model}`
       if (registry.textOk.get(key) === ok) return

@@ -49,8 +49,10 @@ export interface SessionDeps {
   outcome?(providerId: string, model: string, ok: boolean): void
   /** Lets the phrase being spoken right now reach a pause and be transcribed; the wait is bounded. */
   settleSpeech?(sources: Source[]): SpeechWait
-  /** Optional screen + OCR context hook when screenAwareDefense is enabled. */
+  /** Optional screen + OCR context hook when screenAwareDefense is enabled or mentor references a line/screen. */
   captureAutoScreen?(): Promise<{ image: ChatImage | null; ocrText: string | null } | null>
+  /** Ensures the overlay window is visible when a line/screen-referenced answer starts. */
+  showOverlay?(): void
   /** Appends structured Q&A diagnostics for post-session prompt quality review. */
   logQa?(entry: Record<string, unknown>): void
 }
@@ -694,12 +696,14 @@ export class SessionManager {
       return
     }
     let resolvedScreen = screen
-    if (!resolvedScreen && s.screenAwareDefense && this.d.captureAutoScreen && kind === 'say') {
+    const needsAutoScreen = s.screenAwareDefense || q.kind === 'screen_reference'
+    if (!resolvedScreen && needsAutoScreen && this.d.captureAutoScreen && kind === 'say') {
       try {
         const autoScreen = await this.d.captureAutoScreen()
         if (!this.board.isActive(q.questionId, q.revision)) return
         if (autoScreen && (autoScreen.image || autoScreen.ocrText)) {
           resolvedScreen = { task: 'review', withCode: true, codeLang: '', image: autoScreen.image, ocrText: autoScreen.ocrText }
+          if (q.kind === 'screen_reference' && s.outputMode !== 'telegram') this.d.showOverlay?.()
         }
       } catch {
         // Screen auto-capture failure must not block the spoken/text answer path

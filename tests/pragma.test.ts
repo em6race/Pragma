@@ -774,6 +774,7 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(b3?.endLine).toBe(13)
 
     expect(isFunctionWalkRequest('Pozri sa tuto na tú funkciu metriky')).toBe(true)
+    expect(isFunctionWalkRequest('vysvetľame funkciu metriky v stráce.sh.')).toBe(true)
     expect(classify('Pozri sa tuto na tú funkciu').kind).toBe('screen_reference')
     const fnOnly = extractFunctionBlock(codeChunks, 'Vysvetli funkciu metriky', '', 1, 40)
     expect(fnOnly?.blockTitle).toBe('metriky')

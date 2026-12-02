@@ -227,8 +227,8 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
   if (isTasks ? wantUaHint : wantUaHint && lang !== 'uk' && !(isWalk && p.kind === 'say')) {
     systemLines.push(
       isTasks
-        ? '- Bilingual helper: ONLY if the detected language of the test/question is NOT Ukrainian, add a blank line after the answer and a concise 1-sentence Ukrainian summary starting with "🇺🇦 ". If the question is already in Ukrainian, do NOT add a "🇺🇦 " line.'
-        : `- Bilingual helper: right after the ${LANG_NAME[lang]} answer, add a blank line and a concise 1-sentence Ukrainian self-hint starting with "🇺🇦 ".`
+        ? '- Bilingual helper: ONLY if the detected language of the test/question is NOT Ukrainian, add a concise inline Ukrainian translation/hint in parentheses `(🇺🇦 ...)` immediately after EVERY sentence or bullet point. If the question is already in Ukrainian, do NOT add `🇺🇦` hints.'
+        : `- Bilingual helper: immediately after EVERY sentence (and every bullet point) in ${LANG_NAME[lang]}, add a concise inline Ukrainian translation/explanation in parentheses \`(🇺🇦 ...)\` before moving to the next sentence or bullet — do NOT place a single summary only at the end.`
     )
   }
   if (p.screen?.image || p.screen?.ocrText) {

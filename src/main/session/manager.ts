@@ -1016,8 +1016,15 @@ export class SessionManager {
           switches < 3 && !rawText && ['timeout', 'server', 'rate_limit', 'quota', 'network'].includes(err.code)
             ? this.d.fallback(role, target.cfg.id, tried)
             : null
-        if (err.code === 'quota' || err.code === 'rate_limit') {
-          const ttl = err.code === 'quota' ? 600_000 : Math.max(30_000, Math.min(300_000, err.retryAfterMs ?? 60_000))
+        if (['quota', 'rate_limit', 'timeout', 'server', 'network'].includes(err.code)) {
+          const ttl =
+            err.code === 'quota'
+              ? 600_000
+              : err.code === 'rate_limit'
+                ? Math.max(30_000, Math.min(300_000, err.retryAfterMs ?? 60_000))
+                : err.code === 'network'
+                  ? 60_000
+                  : 180_000
           this.cooledDown.set(`${target.cfg.id}/${target.model}`, this.d.now() + ttl)
         }
         // I apply the cloud consent gate to the fallback too: a local failure must not leak CV and transcript to the cloud.

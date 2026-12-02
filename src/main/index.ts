@@ -1299,8 +1299,12 @@ app.whenReady().then(() => {
     onScreenCapture: () => void quickSnapScreen(),
     onTogglePause: () => toggleListen(),
     onPanicStop: () => stopSession(),
-    onAskText: (text) => sessionMgr.askTyped(text, 'telegram'),
+    onAskText: (text) => {
+      if (s().outputMode !== 'telegram') showOverlay()
+      return sessionMgr.askTyped(text, 'telegram')
+    },
     onAskPhoto: async (image, caption) => {
+      if (s().outputMode !== 'telegram') showOverlay()
       const isTasks = sessionMgr.mode === 'tasks'
       return await sessionMgr.screen(image, null, isTasks ? 'solve' : 'review', !isTasks, '', caption, 'telegram')
     },

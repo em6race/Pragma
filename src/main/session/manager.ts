@@ -26,7 +26,7 @@ import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision, type Joins } from './coordinator'
-import { classify } from './detector'
+import { classify, isWholeCodeRequest } from './detector'
 import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
@@ -712,7 +712,8 @@ export class SessionManager {
       }
     }
     const windowStart = q.endMs - s.contextWindowMin * 60_000
-    const knowledge: Chunk[] = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, 6) : []
+    const wholeCode = isWholeCodeRequest(q.text)
+    const knowledge: Chunk[] = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, wholeCode ? 16 : 6, wholeCode) : []
     const prompt = buildPrompt({
       question: q.text,
       kind,
@@ -727,6 +728,7 @@ export class SessionManager {
         .slice(-8)
         .map((h) => h.text),
       knowledge,
+      wholeCode,
       screen: resolvedScreen
         ? {
             task: resolvedScreen.task,

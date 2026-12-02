@@ -14,6 +14,7 @@ export interface PromptInput {
   transcript: TranscriptSegment[]
   earlierQuestions: string[]
   knowledge: Chunk[]
+  wholeCode?: boolean
   screen?: { task: ScreenTask; withCode: boolean; codeLang: string; ocrText?: string; image?: ChatImage }
 }
 
@@ -131,7 +132,14 @@ function resolveAutoLang(p: PromptInput): Lang {
 }
 
 export function buildPrompt(p: PromptInput): BuiltPrompt {
-  const budget = BUDGETS[p.kind]
+  const baseBudget = BUDGETS[p.kind]
+  const budget = p.wholeCode
+    ? {
+        ...baseBudget,
+        knowledge: p.kind === 'deep' || p.kind === 'screen' ? 14_000 : 8_500,
+        maxTokens: p.kind === 'deep' || p.kind === 'screen' ? 1800 : 520
+      }
+    : baseBudget
   const rawLang = p.answerLang as string
   const lang: Lang =
     rawLang === 'uk_sk'
@@ -193,10 +201,15 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
   if (groups.lecture.length) parts.push(`<lectures>\n${groups.lecture.join('\n\n')}\n</lectures>`)
   if (groups.jd.length) parts.push(`<job>\n${groups.jd.join('\n\n')}\n</job>`)
   if (groups.cv.length) parts.push(`<cv>\n${groups.cv.join('\n\n')}\n</cv>`)
-  else if (!groups.code.length && !groups.lecture.length)
-    parts.push(
-      `<cv>\n(no CV facts relevant to this question)\n</cv>\nKeep claims about the user's past (employers, projects, results) generic and append ${missingMarker} to each such line or bullet. Hypothetical or purely technical answers ("how would you…") get no marker.`
-    )
+  else if (!groups.code.length && !groups.lecture.length) {
+    if (isDefense) {
+      parts.push(`<materials>\n(no matching project code or lecture materials found for this query; rely on <screen> if attached)\n</materials>`)
+    } else {
+      parts.push(
+        `<cv>\n(no CV facts relevant to this question)\n</cv>\nKeep claims about the user's past (employers, projects, results) generic and append ${missingMarker} to each such line or bullet. Hypothetical or purely technical answers ("how would you…") get no marker.`
+      )
+    }
+  }
   if (groups.notes.length) parts.push(`<notes>\n${groups.notes.join('\n\n')}\n</notes>`)
   if (p.profile.notes.trim()) parts.push(`<notes>\n${fence(p.profile.notes.trim()).slice(0, 600)}\n</notes>`)
 

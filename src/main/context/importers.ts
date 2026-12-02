@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { extname, join, relative } from 'node:path'
+import { basename, extname, join, relative } from 'node:path'
 import type { ExtractFailure, ExtractJob, ExtractResult } from './extract'
 
 const MAX_BYTES = 15 * 1024 * 1024
@@ -28,7 +28,22 @@ const CODE_EXTS = new Set([
   '.yml',
   '.yaml',
   '.toml',
-  '.md'
+  '.md',
+  '.txt',
+  '.conf',
+  '.cfg',
+  '.ini',
+  '.service',
+  '.timer',
+  '.socket',
+  '.xml',
+  '.awk',
+  '.sed',
+  '.diff',
+  '.patch',
+  '.log',
+  '.html',
+  '.htm'
 ])
 const CODE_NAMES = new Set(['Makefile', 'Dockerfile', 'CMakeLists.txt', 'README.md'])
 const IGNORE_DIRS = new Set([
@@ -117,12 +132,19 @@ export function htmlToText(html: string): string {
     .join('\n')
 }
 
-export function scanProjectDir(dirPath: string, maxFiles = 120): { docs: ProjectDocImport[]; vocab: string[] } {
-  const rootStat = statSync(dirPath)
-  if (!rootStat.isDirectory()) throw new Error(t('Указанный путь не является папкой'))
+export function scanProjectDir(dirPath: string, maxFiles = 400): { docs: ProjectDocImport[]; vocab: string[] } {
+  const dirs = dirPath
+    .split(/[;\r\n]+/)
+    .map((d) => d.trim())
+    .filter(Boolean)
+  if (!dirs.length) throw new Error(t('Указанный путь не является папкой'))
+  for (const d of dirs) {
+    if (!statSync(d).isDirectory()) throw new Error(t('Указанный путь не является папкой'))
+  }
   const docs: ProjectDocImport[] = []
-  const files: string[] = []
-  const walk = (dir: string) => {
+  const files: { root: string; full: string }[] = []
+  const seen = new Set<string>()
+  const walk = (root: string, dir: string) => {
     if (files.length >= maxFiles) return
     let entries: string[]
     try {
@@ -142,18 +164,24 @@ export function scanProjectDir(dirPath: string, maxFiles = 120): { docs: Project
       }
       if (st.isSymbolicLink()) continue
       if (st.isDirectory()) {
-        if (!IGNORE_DIRS.has(name) && !name.startsWith('.')) walk(full)
+        if (!IGNORE_DIRS.has(name) && !name.startsWith('.')) walk(root, full)
         continue
       }
       if (!st.isFile() || st.size === 0 || st.size > 512 * 1024) continue
-      if (CODE_EXTS.has(extname(name).toLowerCase()) || CODE_NAMES.has(name)) files.push(full)
+      if (CODE_EXTS.has(extname(name).toLowerCase()) || CODE_NAMES.has(name)) {
+        if (!seen.has(full)) {
+          seen.add(full)
+          files.push({ root, full })
+        }
+      }
     }
   }
-  walk(dirPath)
+  for (const d of dirs) walk(d, d)
 
+  const multi = dirs.length > 1
   const vocabSet = new Set<string>()
   let totalChars = 0
-  for (const full of files) {
+  for (const { root, full } of files) {
     if (totalChars >= MAX_CHARS) break
     let raw = ''
     try {
@@ -161,9 +189,14 @@ export function scanProjectDir(dirPath: string, maxFiles = 120): { docs: Project
     } catch {
       continue
     }
+    const ext = extname(full).toLowerCase()
+    if (ext === '.html' || ext === '.htm') raw = htmlToText(raw)
+    if (ext === '.log' && raw.length > 16 * 1024) raw = raw.slice(0, 16 * 1024)
+    if (!raw.trim()) continue
     if (totalChars + raw.length > MAX_CHARS) raw = raw.slice(0, MAX_CHARS - totalChars)
     totalChars += raw.length
-    const rel = relative(dirPath, full).replace(/\\/g, '/')
+    const baseRel = relative(root, full).replace(/\\/g, '/')
+    const rel = multi ? `${basename(root)}/${baseRel}` : baseRel
     const lines = raw.replace(/\r/g, '').split('\n')
     const chunks: ProjectDocImport['chunks'] = []
     const windowSize = 65

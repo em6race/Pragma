@@ -236,14 +236,14 @@ function StepProfile({ ctx }: { ctx: Ctx }) {
           onClick={async () => {
             setErr(null)
             try {
-              await api.knowledge.import(p.id, 'cv')
+              await api.knowledge.import(p.id, 'lecture')
               reloadDocs()
             } catch (e) {
               setErr((e as Error).message)
             }
           }}
         >
-          {t('Загрузить резюме (PDF/DOCX/TXT)')}
+          {t('Загрузить материалы (PDF/DOCX/TXT/HTML)')}
         </button>
         <button
           className="btn"
@@ -252,7 +252,7 @@ function StepProfile({ ctx }: { ctx: Ctx }) {
             reloadDocs()
           }}
         >
-          {t('Описание вакансии')}
+          {t('Задание / условие')}
         </button>
       </div>
       {err && <div className="banner error small">{err}</div>}
@@ -261,7 +261,7 @@ function StepProfile({ ctx }: { ctx: Ctx }) {
           {t('✓ {name} — {chunks} фрагм.', { name: d.name, chunks: d.chunks })}
         </div>
       ))}
-      <div className="small muted">{t('Ответы о вашем опыте строятся только на загруженных фактах. Чего нет в резюме, приложение не придумывает.')}</div>
+      <div className="small muted">{t('Ответы опираются на ваши папки с кодом, лекции и заметки. Чего нет в материалах, приложение не придумывает.')}</div>
     </div>
   )
 }

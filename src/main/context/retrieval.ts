@@ -82,7 +82,7 @@ function sliceLineWindow(chunk: Chunk, targetLine: number, radius = 15): Chunk {
   return { ...chunk, section: `${chunk.section} [L${targetLine}]`.trim(), text: selected.join('\n') }
 }
 
-export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: string, k = 6): Chunk[] {
+export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: string, k = 6, wholeCode = false): Chunk[] {
   const lineNums = extractLineNumbers(query)
   const hits: Chunk[] = []
   const seen = new Set<string>()
@@ -114,12 +114,26 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
     if (hits.length >= k) break
   }
 
+  // When walking through an entire script/codebase, expand sequential code chunks from the matched document (or all code docs).
+  if (wholeCode && hits.length < k) {
+    const primaryDoc = hits.find((h) => h.kind === 'code')?.documentId ?? allChunks.find((c) => c.kind === 'code')?.documentId
+    if (primaryDoc) {
+      for (const ch of allChunks) {
+        if (ch.documentId === primaryDoc && !seen.has(ch.id)) {
+          seen.add(ch.id)
+          hits.push(ch)
+          if (hits.length >= k) break
+        }
+      }
+    }
+  }
+
   // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks.
   if (!hits.length) {
     for (const ch of allChunks) {
       if (ch.kind === 'code') {
         hits.push(ch)
-        if (hits.length >= Math.min(3, k)) break
+        if (hits.length >= (wholeCode ? k : Math.min(3, k))) break
       }
     }
   }

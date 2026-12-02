@@ -32,8 +32,8 @@ export const STYLE_LABEL: Record<Profile['style'], string> = {
 const KIND_LABEL: Record<KnowledgeDoc['kind'], string> = {
   code: tk('Код проекта'),
   lecture: tk('Лекции / HTML'),
-  cv: tk('Резюме / отчёт'),
-  jd: tk('Задание / вакансия'),
+  cv: tk('Отчёт / доп. материал'),
+  jd: tk('Задание / условие'),
   notes: tk('Заметки')
 }
 
@@ -176,23 +176,44 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           </label>
         </div>
         <div className="col" style={{ gap: 6 }}>
-          <label className="small" htmlFor="pragma-project-dir">{t('Папка с кодом проекта (индексация строк и модулей)')}</label>
+          <label className="small" htmlFor="pragma-project-dir">{t('Папки с кодом и заданиями (все файлы индексируются автоматически)')}</label>
           <div className="row wrap">
             <input
               id="pragma-project-dir"
               className="input grow"
               value={draft.projectDir ?? ''}
               onChange={(e) => setDraft({ ...draft, projectDir: e.target.value })}
-              placeholder={t('Например: C:\\Users\\...\\Zadanie2')}
+              placeholder={t('Например: C:\\Users\\...\\OS (или несколько путей через ;)')}
             />
             <button
               className="btn sm"
+              disabled={indexing}
               onClick={async () => {
                 const picked = await api.profiles.pickProjectDir()
-                if (picked) setDraft({ ...draft, projectDir: picked })
+                if (!picked) return
+                setDraft({ ...draft, projectDir: picked })
+                await reindexDir(picked)
               }}
             >
               {t('Выбрать папку')}
+            </button>
+            <button
+              className="btn sm"
+              disabled={indexing}
+              onClick={async () => {
+                const picked = await api.profiles.pickProjectDir()
+                if (!picked) return
+                const parts = (draft.projectDir ?? '')
+                  .split(/[;\r\n]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                if (!parts.includes(picked)) parts.push(picked)
+                const merged = parts.join('; ')
+                setDraft({ ...draft, projectDir: merged })
+                await reindexDir(merged)
+              }}
+            >
+              {t('+ Добавить папку')}
             </button>
             <button className="btn sm primary" disabled={indexing || !(draft.projectDir ?? '').trim()} onClick={() => void reindexDir(draft.projectDir ?? '')}>
               {indexing ? t('Индексирую…') : t('Проиндексировать код')}
@@ -248,7 +269,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
         <div className="col" style={{ gap: 10 }}>
           <h2>{t('Материалы профиля (код, лекции, заметки)')}</h2>
           <div className="row wrap">
-            {(['lecture', 'notes', 'cv', 'jd'] as const).map((k) => (
+            {(['lecture', 'jd', 'notes', 'cv'] as const).map((k) => (
               <button key={k} className="btn sm" disabled={importing} onClick={() => void importDoc(k)}>
                 {t('+ {v} (файл)', { v: t(KIND_LABEL[k]) })}
               </button>
@@ -273,7 +294,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
                 value={paste.kind}
                 onChange={(e) => setPaste({ ...paste, kind: e.target.value as KnowledgeDoc['kind'] })}
               >
-                {(['lecture', 'notes', 'cv', 'jd'] as const).map((k) => (
+                {(['lecture', 'jd', 'notes', 'cv'] as const).map((k) => (
                   <option key={k} value={k}>
                     {t(KIND_LABEL[k])}
                   </option>
@@ -285,7 +306,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
               style={{ minHeight: 160 }}
               value={paste.text}
               onChange={(e) => setPaste({ ...paste, text: e.target.value })}
-              placeholder={t('Вставьте текст вакансии или резюме')}
+              placeholder={t('Вставьте текст кода, задания или конспекта')}
             />
             <div className="row">
               <button
@@ -325,7 +346,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
         ) : (
-          <div className="banner small">{t('Документов нет. Без резюме ответы будут общими — личный опыт не будет придумываться.')}</div>
+          <div className="banner small">{t('Материалы ещё не добавлены. Выберите папку с кодом выше или загрузите файлы задания/лекций.')}</div>
         )}
       </section>
     </div>

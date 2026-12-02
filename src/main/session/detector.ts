@@ -39,12 +39,19 @@ const CODING = [
 ]
 
 const SCREEN = [
-  /\b(on (the|my|your) screen|i('m| am) sharing|this code|look at (this|the code)|in this snippet|what does this (code|function) do)\b/,
-  /(на экране|я расшарил|посмотрите на (код|экран)|этот код|в этом фрагменте|что делает (этот|эта) )/,
-  /(на екрані|подивіться на (код|екран)|цей код|у цьому фрагменті|що робить (цей|ця) )/,
-  /(na obrazovke|zdieľam obrazovku|tento k[oó]d|pozrite sa na (k[oó]d|obrazovku)|čo rob[ií] (tento|táto|toto) )/u,
+  /\b(on (the|my|your) screen|i('m| am) sharing|this code|look at (this|the code)|in this snippet|what does this (code|function) do|read (the )?(whole|entire) code|walk me through (the )?(whole |entire )?code)\b/,
+  /(на экране|я расшарил|посмотрите на (код|экран)|этот код|в этом фрагменте|что делает (этот|эта) |(прочитай|прочти|объясни|разбери) (мне )?(весь|всю|целый) (код|скрипт|файл|программу))/,
+  /(на екрані|подивіться на (код|екран)|цей код|у цьому фрагменті|що робить (цей|ця) |(прочитай|поясни|розбери) (мені )?(ввесь|весь|цілий) (код|скрипт|файл|програму))/u,
+  /(na obrazovke|zdieľam obrazovku|tento k[oó]d|pozrite sa na (k[oó]d|obrazovku)|čo rob[ií] (tento|táto|toto) |(prečítaj|prejdi|vysvetli|popíš) (mi )?(cel[ýúé]|všetok) (k[oó]d|skript|súbor|program))/u,
   /(?:(?<!\p{L})(?:line|lines|rows?|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})\s*(?:#|№|č\.?|no\.?)?\s*\d+(?!\p{L})|(?<!\p{L})\d+\s*(?:[-–.]?\s*(?:му|го|й)\s*)?(?:line|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})(?!\p{L})|(?<![\p{L}\d])[Ll]\d{1,5}(?!\p{L}))/u
 ]
+
+export function isWholeCodeRequest(raw: string): boolean {
+  const t = normalize(raw)
+  return /(cel[ýúé]\s+(?:k[oó]d|skript|súbor|program)|všetok\s+k[oó]d|od\s+začiatku\s+do\s+konca|(?:ввесь|весь|цілий|целый)\s+(?:код|скрипт|файл)|построчно|по\s+рядках|whole\s+(?:code|script|file)|entire\s+(?:code|script|file)|line\s+by\s+line)/u.test(
+    t
+  )
+}
 
 const LEAD_EN =
   /^(what|why|how|when|where|which|who|whom|whose|is|are|do|does|did|can|could|would|will|should|have|has|tell me|explain|describe|walk me through|give me|share|talk about|compare|define)\b/

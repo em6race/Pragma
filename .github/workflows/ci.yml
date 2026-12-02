@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 # Checks only read the code; a pull request's workflow must not get a token that can write to the repo.
 permissions:

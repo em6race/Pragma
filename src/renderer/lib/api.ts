@@ -114,6 +114,7 @@ export const api = {
     dismiss: (id: string) => call<void>('km:session:dismiss', id),
     edit: (text: string) => call<void>('km:session:edit', text),
     next: () => call<void>('km:session:next'),
+    nextWalk: () => call<void>('km:session:nextWalk'),
     panic: () => call<void>('km:session:panic')
   },
   approveBudget: () => call<void>('km:budget:approve'),

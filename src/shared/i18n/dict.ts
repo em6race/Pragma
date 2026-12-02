@@ -773,6 +773,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   ' · локально, бесплатно': [' · local, free', ' · локально, безкоштовно', ' · 本地，免费'],
   ' · токены оценочно': [' · tokens estimated', ' · токени оцінено приблизно', ' · token 数为估算'],
   Подробнее: ['Deep dive', 'Детальніше', '详细'],
+  'Далі: рядки {from}–{to} / {total} →': [
+    'Next: lines {from}–{to} / {total} →',
+    'Далі: рядки {from}–{to} / {total} →',
+    '继续：第 {from}–{to} 行 / 共 {total} →'
+  ],
   'Следующий вопрос': ['Next question', 'Наступне питання', '下一个问题'],
   'Снимок экрана': ['Screenshot', 'Знімок екрана', '屏幕截图'],
   'Сессия не запущена': ['No active session', 'Сесію не запущено', '会话未开始'],

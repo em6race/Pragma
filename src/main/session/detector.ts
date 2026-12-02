@@ -54,6 +54,12 @@ export function isWholeCodeRequest(raw: string): boolean {
   return WHOLE_CODE_RE.test(normalize(raw))
 }
 
+export function isNextCodePartRequest(raw: string): boolean {
+  return /^(?:далі|дальше|продовжуй|наступн\p{L}*(?:\s+(?:блок|частин\p{L}*|рядк\p{L}*))?|ďalej|pokračuj\p{L}*|čítaj\s+ďalej|next(?:\s+(?:part|block|lines))?|continue(?:\s+reading)?)[.!?…]*$/u.test(
+    normalize(raw)
+  )
+}
+
 const LEAD_EN =
   /^(what|why|how|when|where|which|who|whom|whose|is|are|do|does|did|can|could|would|will|should|have|has|tell me|explain|describe|walk me through|give me|share|talk about|compare|define)\b/
 const LEAD_RU =

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BudgetManager } from '../src/main/budget/budget'
 import { htmlToText, scanProjectDir } from '../src/main/context/importers'
 import { buildPrompt, detectLang } from '../src/main/context/prompt'
-import { Bm25Index, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
+import { Bm25Index, extractCodeSlice, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { fromHttp } from '../src/main/providers/errors'
 import { classify } from '../src/main/session/detector'
@@ -738,5 +738,26 @@ describe('Security & ScreenAwareDefense hardening', () => {
       knowledge: []
     })
     expect(p.messages[0].content).toContain('NEVER guess or invent what is written at a specific line number')
+
+    const codeChunks: Chunk[] = [
+      {
+        id: 'c1',
+        documentId: 'doc-sh',
+        docName: 'strazca.sh',
+        kind: 'code',
+        section: 'strazca.sh L1-6',
+        filePath: 'Zadanie2/strazca.sh',
+        lineStart: 1,
+        lineEnd: 6,
+        text: '1: #!/bin/bash\n2: set -uo pipefail\n3: export LC_ALL=C\n4: faza="${1:-}"\n5: case "$faza" in\n6: normalizuj)'
+      }
+    ]
+    const slice = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'Prečitaj mi svoj kod', '', 1, 3)
+    expect(slice?.startLine).toBe(1)
+    expect(slice?.endLine).toBe(3)
+    expect(slice?.totalLines).toBe(6)
+    const sliceNext = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'далі', '', 4, 3, slice?.docId)
+    expect(sliceNext?.startLine).toBe(4)
+    expect(sliceNext?.endLine).toBe(6)
   })
 })

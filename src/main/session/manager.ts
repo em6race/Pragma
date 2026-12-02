@@ -19,14 +19,14 @@ import type {
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
 import { buildPrompt } from '../context/prompt'
-import { Bm25Index, retrieveKnowledge, type Chunk } from '../context/retrieval'
+import { Bm25Index, extractCodeSlice, retrieveKnowledge, type Chunk } from '../context/retrieval'
 import type { ProviderAdapter } from '../providers/adapter'
 import { appError, ProviderError, toAppError } from '../providers/errors'
 import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision, type Joins } from './coordinator'
-import { classify, isWholeCodeRequest } from './detector'
+import { classify, isNextCodePartRequest, isWholeCodeRequest } from './detector'
 import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
@@ -121,6 +121,7 @@ export class SessionManager {
   private board = new AnswerBoard()
   private inflight = new Map<string, Inflight>()
   private cooledDown = new Map<string, number>()
+  private nextWalkTarget: { docId: string; startLine: number } | null = null
   private finals: TranscriptSegment[] = []
   private allChunks: Chunk[] = []
   private index: Bm25Index | null = null
@@ -213,7 +214,7 @@ export class SessionManager {
     this.cancelPress()
     this.cancelAll()
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
-    Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [], waiting: [] })
+    Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [], waiting: [], walkProgress: null })
     // Capture statuses come from the renderer only while it captures; after stop nothing else would reset them, so I do it here.
     this.snap.status.mic = off()
     this.snap.status.system = off()
@@ -462,8 +463,25 @@ export class SessionManager {
     this.cancelAll()
     this.coord.clear()
     this.board.setActive(null)
+    this.snap.walkProgress = null
     this.snap.state = 'listening'
     this.syncQuestions()
+    this.d.emit()
+  }
+
+  /** Advance chunked whole-code walkthrough to the next sequential slice of lines. */
+  nextCodeWalkPart(): void {
+    const cur = this.snap.walkProgress
+    if (!this.coord || !cur || cur.endLine >= cur.totalLines) return
+    this.cancelPress()
+    const nextStart = cur.endLine + 1
+    const nextEnd = Math.min(cur.totalLines, nextStart + 44)
+    this.nextWalkTarget = { docId: cur.docId, startLine: nextStart }
+    const dec = this.coord.manual('manual', `${cur.docName} L${nextStart}–${nextEnd}`)
+    if (dec.type !== 'new' && dec.type !== 'revise') return
+    this.applyQuestion(dec.question)
+    this.syncQuestions()
+    this.generate(dec.question, ['say'])
     this.d.emit()
   }
 
@@ -536,14 +554,17 @@ export class SessionManager {
         const tail = dec.type === 'revise' && !!dec.tail && dec.question.questionId === this.requestedId
         if (tail) this.requestedId = null
         const auto = via === 'manual' || s.autoAnswer || tail
-        if (auto) this.generate(dec.question, ['say', 'points'])
+        const walkReq = isWholeCodeRequest(dec.question.text) || (!!this.snap.walkProgress && this.snap.walkProgress.endLine < this.snap.walkProgress.totalLines && isNextCodePartRequest(dec.question.text))
+        if (auto) this.generate(dec.question, walkReq ? ['say'] : ['say', 'points'])
         else this.snap.state = 'question_confirmed'
         break
       }
-      case 'reanswer':
+      case 'reanswer': {
         this.requestedId = dec.question.questionId
-        this.generate(dec.question, ['say', 'points'])
+        const walkReq = isWholeCodeRequest(dec.question.text) || (!!this.snap.walkProgress && this.snap.walkProgress.endLine < this.snap.walkProgress.totalLines && isNextCodePartRequest(dec.question.text))
+        this.generate(dec.question, walkReq ? ['say'] : ['say', 'points'])
         break
+      }
       case 'expand':
         this.generate(dec.question, ['deep'])
         break
@@ -713,9 +734,40 @@ export class SessionManager {
     }
     const windowStart = q.endMs - s.contextWindowMin * 60_000
     const recentTranscript = this.finals.filter((f) => f.endMs >= windowStart && f.endMs <= q.endMs + 1000)
-    const wholeCode = isWholeCodeRequest(q.text)
+    const explicitWalk = kind === 'say' ? this.nextWalkTarget : null
+    if (explicitWalk) this.nextWalkTarget = null
+    const walkCont = Boolean(
+      !explicitWalk &&
+        this.snap.walkProgress &&
+        this.snap.walkProgress.endLine < this.snap.walkProgress.totalLines &&
+        isNextCodePartRequest(q.text)
+    )
+    const wholeCode = isWholeCodeRequest(q.text) || walkCont || Boolean(explicitWalk)
     const contextHint = [resolvedScreen?.ocrText ?? '', ...recentTranscript.slice(-4).map((t) => t.text)].join(' ').trim()
-    const knowledge: Chunk[] = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, wholeCode ? 16 : 6, wholeCode, contextHint) : []
+    let knowledge: Chunk[] = []
+    let codeWalk: { docName: string; startLine: number; endLine: number; totalLines: number } | null = null
+    if (wholeCode && this.index) {
+      const startAt = explicitWalk?.startLine ?? (walkCont ? this.snap.walkProgress!.endLine + 1 : 1)
+      const docId = explicitWalk?.docId ?? (walkCont ? this.snap.walkProgress!.docId : undefined)
+      const slice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 45, docId)
+      if (slice) {
+        knowledge = [slice.chunk]
+        codeWalk = { docName: slice.docName, startLine: slice.startLine, endLine: slice.endLine, totalLines: slice.totalLines }
+        if (kind === 'say') {
+          this.snap.walkProgress = { docId: slice.docId, ...codeWalk }
+          this.d.emit()
+        }
+      } else {
+        knowledge = retrieveKnowledge(this.index, this.allChunks, q.text, 16, true, contextHint)
+        if (kind === 'say') this.snap.walkProgress = null
+      }
+    } else {
+      knowledge = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, 6, false, contextHint) : []
+      if (kind === 'say' && this.snap.walkProgress) {
+        this.snap.walkProgress = null
+        this.d.emit()
+      }
+    }
     const prompt = buildPrompt({
       question: q.text,
       kind,
@@ -731,6 +783,7 @@ export class SessionManager {
         .map((h) => h.text),
       knowledge,
       wholeCode,
+      codeWalk,
       screen: resolvedScreen
         ? {
             task: resolvedScreen.task,

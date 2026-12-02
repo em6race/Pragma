@@ -335,6 +335,14 @@ export interface SessionCost {
   requests: number
 }
 
+export interface CodeWalkProgress {
+  docId: string
+  docName: string
+  startLine: number
+  endLine: number
+  totalLines: number
+}
+
 export interface AppSnapshot {
   sessionId: string | null
   state: ConvState
@@ -354,6 +362,7 @@ export interface AppSnapshot {
   /** Answer-now was pressed and waits for the phrase being spoken. */
   answerPending: boolean
   notice: string | null
+  walkProgress?: CodeWalkProgress | null
 }
 
 export interface DiagCheck {

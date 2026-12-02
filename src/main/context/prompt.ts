@@ -15,6 +15,7 @@ export interface PromptInput {
   earlierQuestions: string[]
   knowledge: Chunk[]
   wholeCode?: boolean
+  codeWalk?: { docName: string; startLine: number; endLine: number; totalLines: number } | null
   screen?: { task: ScreenTask; withCode: boolean; codeLang: string; ocrText?: string; image?: ChatImage }
 }
 
@@ -133,7 +134,8 @@ function resolveAutoLang(p: PromptInput): Lang {
 
 export function buildPrompt(p: PromptInput): BuiltPrompt {
   const baseBudget = BUDGETS[p.kind]
-  const budget = p.wholeCode
+  const isWalk = Boolean(p.codeWalk || p.wholeCode)
+  const budget = isWalk
     ? {
         ...baseBudget,
         knowledge: 18_000,
@@ -170,25 +172,30 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
     `Format: ${
       p.kind === 'screen' && p.screen
         ? screenFormat(p.screen)
-        : p.wholeCode && p.kind === 'say'
+        : isWalk && p.kind === 'say'
           ? [
-              'Split the entire script/file from <project_code> (and <screen> if shown) into sequential logical blocks/phases/functions from line 1 to the end (never stop early or give a vague overview). For EACH block output strictly:',
-              '#### <N>/<TOTAL> — <Block/Function Name> (<file>, рядки <start>–<end>)',
-              '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian explaining what this block does.',
-              `- **🇸🇰 Як сказати:** 1–2 confident first-person sentences in ${LANG_NAME[lang]} for the mentor.`,
+              p.codeWalk
+                ? `Explain ONLY lines ${p.codeWalk.startLine}–${p.codeWalk.endLine} (of ${p.codeWalk.totalLines}) of "${p.codeWalk.docName}" from <project_code> — DO NOT skip lines and DO NOT jump ahead to later lines.`
+                : 'Explain the requested block/slice from <project_code> (and <screen> if shown) line-by-line.',
+              'Start IMMEDIATELY with the card — NO greeting, NO "Samozrejme", NO glossary/dictionary section ("Словник").',
+              'Use this exact structure:',
+              p.codeWalk
+                ? `#### ${p.codeWalk.docName} (рядки ${p.codeWalk.startLine}–${p.codeWalk.endLine} / ${p.codeWalk.totalLines})`
+                : '#### <Block name> (<file>, рядки <start>–<end>)',
+              '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this part does.',
+              `- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`,
               '- **🔍 Кожен рядок:**',
-              `  - [line] \`code snippet\` -> concise explanation in ${LANG_NAME[lang]} (коротко українською)`,
-              '  (Cover EVERY significant line or tight line range in that block sequentially without skipping.)',
-              '- **📖 Словник:** 3–6 key variables, arrays, flags, or commands used in this block (`name` -> SK explanation (UA)).'
+              `One bullet per EVERY non-empty line in ascending order (${p.codeWalk ? `L${p.codeWalk.startLine}..L${p.codeWalk.endLine}` : 'L<start>..L<end>'}). NEVER collapse multiple distinct statements into ranges like [31-43] or [47-63]. Format every line as:`,
+              `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротко українською)`
             ].join('\n')
-          : p.wholeCode && p.kind === 'points'
-            ? `Write 3–5 likely mentor follow-up or trap questions about this code (` +
+          : isWalk && p.kind === 'points'
+            ? `Write 3–5 likely mentor follow-up questions about these lines (` +
               `• **Питання:** ... -> **Відповідь:** ... [file:line]` +
-              ` in ${LANG_NAME[lang]} with short Ukrainian gloss), instead of repeating the block walkthrough.`
+              ` in ${LANG_NAME[lang]} with short Ukrainian gloss), instead of repeating the walkthrough.`
             : FORMAT[p.kind as Exclude<AnswerKind, 'screen'>]
     }`
   ]
-  if (useUaHint && !(p.wholeCode && p.kind === 'say')) {
+  if (useUaHint && !(isWalk && p.kind === 'say')) {
     systemLines.push(
       `- Bilingual helper: right after the ${LANG_NAME[lang]} answer, add a blank line and a concise 1-sentence Ukrainian self-hint starting with "🇺🇦 ".`
     )

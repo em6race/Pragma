@@ -84,6 +84,82 @@ function sliceLineWindow(chunk: Chunk, targetLine: number, radius = 15): Chunk {
 
 const SOURCE_FILE_RE = /\.(?:sh|bash|py|c|cpp|h|hpp|ts|tsx|js|jsx|go|rs|java|sql|awk|sed)$/i
 
+export interface CodeSliceResult {
+  chunk: Chunk
+  docId: string
+  docName: string
+  startLine: number
+  endLine: number
+  totalLines: number
+}
+
+/** Extracts an exact numbered-line slice `[startLine .. startLine + windowLines - 1]` from the active source file for chunked walkthroughs. */
+export function extractCodeSlice(
+  index: Bm25Index,
+  allChunks: Chunk[],
+  query: string,
+  contextHint = '',
+  startLine = 1,
+  windowLines = 45,
+  preferredDocId?: string
+): CodeSliceResult | null {
+  const codeChunks = allChunks.filter((c) => c.kind === 'code')
+  if (!codeChunks.length) return null
+
+  const qLow = `${query} ${contextHint}`.toLowerCase()
+  const searchHits = index.search(contextHint ? `${query} ${contextHint}` : query, 12)
+  const docId =
+    (preferredDocId && codeChunks.some((c) => c.documentId === preferredDocId) ? preferredDocId : undefined) ??
+    codeChunks.find((c) => {
+      const base = (c.filePath ?? c.docName).split('/').pop()?.toLowerCase() ?? ''
+      const stem = base.replace(/\.[^.]+$/, '')
+      return (base && qLow.includes(base)) || (stem.length >= 4 && qLow.includes(stem))
+    })?.documentId ??
+    searchHits.find((r) => r.chunk.kind === 'code' && SOURCE_FILE_RE.test(r.chunk.filePath ?? r.chunk.docName))?.chunk.documentId ??
+    searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ??
+    codeChunks.find((c) => SOURCE_FILE_RE.test(c.filePath ?? c.docName))?.documentId ??
+    codeChunks[0].documentId
+
+  const docChunks = codeChunks.filter((c) => c.documentId === docId).sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
+  const byLine = new Map<number, string>()
+  for (const ch of docChunks) {
+    for (const raw of ch.text.split('\n')) {
+      const m = /^(\d+):\s?(.*)$/.exec(raw)
+      if (!m) continue
+      const ln = Number(m[1])
+      if (!byLine.has(ln)) byLine.set(ln, m[2])
+    }
+  }
+  if (!byLine.size) return null
+  const allNums = [...byLine.keys()].sort((a, b) => a - b)
+  const totalLines = allNums[allNums.length - 1]
+  const from = Math.max(allNums[0], startLine)
+  if (from > totalLines) return null
+  const to = Math.min(totalLines, from + windowLines - 1)
+  const sliceLines = allNums
+    .filter((ln) => ln >= from && ln <= to)
+    .map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
+  const docName = docChunks[0].filePath || docChunks[0].docName
+  return {
+    docId,
+    docName,
+    startLine: from,
+    endLine: to,
+    totalLines,
+    chunk: {
+      id: `${docId}:walk:${from}-${to}`,
+      documentId: docId,
+      docName,
+      kind: 'code',
+      section: `${docName} L${from}-${to}`,
+      text: sliceLines.join('\n'),
+      filePath: docChunks[0].filePath,
+      lineStart: from,
+      lineEnd: to
+    }
+  }
+}
+
 export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: string, k = 6, wholeCode = false, contextHint = ''): Chunk[] {
   const lineNums = extractLineNumbers(query)
   const hits: Chunk[] = []

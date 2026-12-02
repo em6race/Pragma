@@ -83,7 +83,7 @@ export function Overlay() {
     document.documentElement.style.setProperty('--bg-alpha', String(settings.overlay.opacity))
   }, [settings])
 
-  useEffect(() => km.onScroll((dir) => body.current?.scrollBy({ top: dir * 180, behavior: 'smooth' })), [])
+  useEffect(() => km.onScroll((dir) => body.current?.scrollBy({ top: dir * 56, behavior: 'smooth' })), [])
 
   const a = snap?.answers ?? {}
   const say = a.say ?? a.screen
@@ -92,7 +92,10 @@ export function Overlay() {
 
   const q = snap?.activeQuestion
   useEffect(() => {
-    if (q?.questionId) setTab('answer')
+    if (q?.questionId) {
+      setTab('answer')
+      body.current?.scrollTo({ top: 0 })
+    }
   }, [q?.questionId])
 
   if (!snap || !settings || !init) return null
@@ -205,6 +208,15 @@ export function Overlay() {
               ) : q && (a.say?.status === 'streaming' || snap.state === 'generating') ? (
                 <div className="ov-say faint">…</div>
               ) : null}
+              {snap.walkProgress && snap.walkProgress.endLine < snap.walkProgress.totalLines && say?.status === 'done' && (
+                <button className="ov-link" onClick={() => void api.session.nextWalk()}>
+                  {t('Далі: рядки {from}–{to} / {total} →', {
+                    from: snap.walkProgress.endLine + 1,
+                    to: Math.min(snap.walkProgress.totalLines, snap.walkProgress.endLine + 45),
+                    total: snap.walkProgress.totalLines
+                  })}
+                </button>
+              )}
               {points.length > 0 && (
                 <ul className="ov-points">
                   {points.map((p, i) => (

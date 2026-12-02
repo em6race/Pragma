@@ -822,6 +822,7 @@ function registerIpc(): void {
   handle('km:session:dismiss', (id: string) => sessionMgr.dismissCandidate(id))
   handle('km:session:edit', (text: string) => sessionMgr.editQuestion(text))
   handle('km:session:next', () => sessionMgr.nextQuestion())
+  handle('km:session:nextWalk', () => sessionMgr.nextCodeWalkPart())
   handle('km:session:panic', () => panic())
   handle('km:budget:approve', () => sessionMgr.approveBudget())
   handle('km:preview', () => outgoingPreview())

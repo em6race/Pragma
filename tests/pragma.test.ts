@@ -726,6 +726,7 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(classify('Díky, řádek 42')).toEqual({ kind: 'screen_reference', confidence: 'high' })
     expect(classify('Rečitaj mi svoy kod po blokach.')).toEqual({ kind: 'screen_reference', confidence: 'high' })
     expect(classify('Prečítaj mi svoj kod plokon.')).toEqual({ kind: 'screen_reference', confidence: 'high' })
+    expect(classify('Prichitaj miý svý kód pod blokou.')).toEqual({ kind: 'screen_reference', confidence: 'high' })
     const p = buildPrompt({
       question: 'Povieď mi, čo je v řadku 138.',
       kind: 'say',

@@ -82,11 +82,13 @@ function sliceLineWindow(chunk: Chunk, targetLine: number, radius = 15): Chunk {
   return { ...chunk, section: `${chunk.section} [L${targetLine}]`.trim(), text: selected.join('\n') }
 }
 
-export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: string, k = 6, wholeCode = false): Chunk[] {
+const SOURCE_FILE_RE = /\.(?:sh|bash|py|c|cpp|h|hpp|ts|tsx|js|jsx|go|rs|java|sql|awk|sed)$/i
+
+export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: string, k = 6, wholeCode = false, contextHint = ''): Chunk[] {
   const lineNums = extractLineNumbers(query)
   const hits: Chunk[] = []
   const seen = new Set<string>()
-  const qLow = query.toLowerCase()
+  const qLow = `${query} ${contextHint}`.toLowerCase()
 
   if (lineNums.length) {
     const matching: { ch: Chunk; bonus: number }[] = []
@@ -107,12 +109,24 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
     }
   }
 
-  const searchHits = index.search(query, k * 2)
+  const searchQuery = contextHint ? `${query} ${contextHint}` : query
+  const searchHits = index.search(searchQuery, k * 2)
   if (wholeCode) {
-    // Anchor on the primary code file (explicitly matched or the main indexed code doc) and keep ALL its chunks L1..end first.
-    const matchedCodeDoc = searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ?? allChunks.find((c) => c.kind === 'code')?.documentId
+    const codeChunks = allChunks.filter((c) => c.kind === 'code')
+    // Prefer a code file whose name/stem appears in the query, screen OCR, or recent transcript; then BM25 code match; then real source files over .txt/.log.
+    const namedMatch = codeChunks.find((c) => {
+      const base = (c.filePath ?? c.docName).split('/').pop()?.toLowerCase() ?? ''
+      const stem = base.replace(/\.[^.]+$/, '')
+      return (base && qLow.includes(base)) || (stem.length >= 4 && qLow.includes(stem))
+    })
+    const matchedCodeDoc =
+      namedMatch?.documentId ??
+      searchHits.find((r) => r.chunk.kind === 'code' && SOURCE_FILE_RE.test(r.chunk.filePath ?? r.chunk.docName))?.chunk.documentId ??
+      searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ??
+      codeChunks.find((c) => SOURCE_FILE_RE.test(c.filePath ?? c.docName))?.documentId ??
+      codeChunks[0]?.documentId
     if (matchedCodeDoc) {
-      const fileChunks = allChunks
+      const fileChunks = codeChunks
         .filter((c) => c.documentId === matchedCodeDoc)
         .sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
       for (const ch of fileChunks) {
@@ -134,11 +148,13 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
 
   // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks.
   if (!hits.length) {
-    for (const ch of allChunks) {
-      if (ch.kind === 'code') {
-        hits.push(ch)
-        if (hits.length >= (wholeCode ? k : Math.min(3, k))) break
-      }
+    const sortedCode = [
+      ...allChunks.filter((c) => c.kind === 'code' && SOURCE_FILE_RE.test(c.filePath ?? c.docName)),
+      ...allChunks.filter((c) => c.kind === 'code' && !SOURCE_FILE_RE.test(c.filePath ?? c.docName))
+    ]
+    for (const ch of sortedCode) {
+      hits.push(ch)
+      if (hits.length >= (wholeCode ? k : Math.min(3, k))) break
     }
   }
   return hits

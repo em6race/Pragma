@@ -39,7 +39,7 @@ const CODING = [
 ]
 
 const WHOLE_CODE_RE =
-  /(cel[ýúé]\s+(?:k[oó]d|skript|súbor|program)|všetok\s+k[oó]d|po\s+blok[oa]ch|po\s+funkci[aá]ch|po\s+častiach|blok\s+po\s+bloku|od\s+začiatku\s+do\s+konca|(?:prečítaj|rečitaj|prejdi|popíš|vysvetli)\s+(?:mi\s+)?(?:svoj|svoy|tento|cel[ýú])?\s*(?:k[oó]d|skript|súbor)|(?:ввесь|весь|цілий|целый)\s+(?:код|скрипт|файл)|по\s+блоках|по\s+функціях|построчно|по\s+рядках|whole\s+(?:code|script|file)|entire\s+(?:code|script|file)|line\s+by\s+line|walk\s+me\s+through\s+(?:the\s+)?(?:code|script))/u
+  /(cel[ýúé]\s+(?:k[oó]d|skript|súbor|program)|všetok\s+k[oó]d|(?:po|pod|na)\s+blok\p{L}*|po\s+funkci\p{L}*|po\s+časti\p{L}*|blok\s+po\s+bloku|od\s+začiatku\s+do\s+konca|(?:p?r[ei][čc]h?[ií]t\p{L}*|prejd\p{L}*|pop[ií]š\p{L}*|vysvetl\p{L}*)\s+(?:\S+\s+){0,3}(?:k[oó]d\p{L}*|skript\p{L}*|s[uú]bor\p{L}*)|(?:ввесь|весь|цілий|целый)\s+(?:код|скрипт|файл)|по\s+блоках|по\s+функціях|построчно|по\s+рядках|whole\s+(?:code|script|file)|entire\s+(?:code|script|file)|line\s+by\s+line|walk\s+me\s+through\s+(?:the\s+)?(?:code|script))/u
 
 const SCREEN = [
   /\b(on (the|my|your) screen|i('m| am) sharing|this code|look at (this|the code)|in this snippet|what does this (code|function) do|read (the )?(whole|entire) code|walk me through (the )?(whole |entire )?code)\b/,

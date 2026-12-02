@@ -712,8 +712,10 @@ export class SessionManager {
       }
     }
     const windowStart = q.endMs - s.contextWindowMin * 60_000
+    const recentTranscript = this.finals.filter((f) => f.endMs >= windowStart && f.endMs <= q.endMs + 1000)
     const wholeCode = isWholeCodeRequest(q.text)
-    const knowledge: Chunk[] = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, wholeCode ? 16 : 6, wholeCode) : []
+    const contextHint = [resolvedScreen?.ocrText ?? '', ...recentTranscript.slice(-4).map((t) => t.text)].join(' ').trim()
+    const knowledge: Chunk[] = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, wholeCode ? 16 : 6, wholeCode, contextHint) : []
     const prompt = buildPrompt({
       question: q.text,
       kind,
@@ -722,7 +724,7 @@ export class SessionManager {
       speechLang: s.asr.language,
       uiLang: s.uiLang,
       bilingualUaHint: s.bilingualUaHint,
-      transcript: this.finals.filter((f) => f.endMs >= windowStart && f.endMs <= q.endMs + 1000),
+      transcript: recentTranscript,
       earlierQuestions: (this.coord?.questions ?? [])
         .filter((h) => h.questionId !== q.questionId)
         .slice(-8)

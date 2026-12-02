@@ -1624,7 +1624,6 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Наприклад: C:\\Users\\...\\OS (або кілька шляхів через ;)',
     '例如：C:\\Users\\...\\OS（或用 ; 分隔多个路径）'
   ],
-  'Выбрать папку': ['Choose folder', 'Обрати папку', '选择文件夹'],
   '+ Добавить папку': ['+ Add folder', '+ Додати папку', '+ 添加文件夹'],
   'Индексирую…': ['Indexing…', 'Індексую…', '正在索引…'],
   'Проиндексировать код': ['Index project code', 'Проіндексувати код', '索引项目代码'],
@@ -1878,6 +1877,13 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'OmniRoute — 本地模型路由网关'
   ],
   'OmniRoute (роутер)': ['OmniRoute (router)', 'OmniRoute (роутер)', 'OmniRoute (路由网关)'],
+  'Заменить список на одну точную папку задания': [
+    'Replace list with one exact assignment folder',
+    'Замінити список на одну точну папку завдання',
+    '用单个具体作业文件夹替换当前列表'
+  ],
+  'Выбрать 1 папку': ['Pick 1 folder', 'Обрати 1 папку', '选择 1 个文件夹'],
+  'Удалить папку {dir}': ['Remove folder {dir}', 'Прибрати папку {dir}', '移除文件夹 {dir}'],
   'Авто-ротация бесплатных и платных провайдеров. Устанавливается в папку данных Pragma и автоматически выключается при закрытии приложения.': [
     'Auto-rotates free and paid providers. Installs into Pragma data folder and stops automatically when Pragma closes.',
     'Авто-ротація безкоштовних і платних провайдерів. Встановлюється в папку даних Pragma і автоматично вимикається при закритті програми.',

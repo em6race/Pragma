@@ -101,6 +101,11 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
     }
   }
 
+  const folderParts = (draft.projectDir ?? '')
+    .split(/[;\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
   return (
     <div className="page col" style={{ gap: 16 }}>
       <div className="row between">
@@ -215,6 +220,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
             <button
               className="btn sm"
               disabled={indexing}
+              title={t('Заменить список на одну точную папку задания')}
               onClick={async () => {
                 const picked = await api.profiles.pickProjectDir()
                 if (!picked) return
@@ -222,7 +228,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
                 await reindexDir(picked)
               }}
             >
-              {t('Выбрать папку')}
+              {t('Выбрать 1 папку')}
             </button>
             <button
               className="btn sm"
@@ -230,10 +236,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
               onClick={async () => {
                 const picked = await api.profiles.pickProjectDir()
                 if (!picked) return
-                const parts = (draft.projectDir ?? '')
-                  .split(/[;\r\n]+/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
+                const parts = [...folderParts]
                 if (!parts.includes(picked)) parts.push(picked)
                 const merged = parts.join('; ')
                 setDraft({ ...draft, projectDir: merged })
@@ -246,6 +249,34 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
               {indexing ? t('Индексирую…') : t('Проиндексировать код')}
             </button>
           </div>
+          {folderParts.length > 0 && (
+            <div className="row wrap" style={{ gap: 6 }}>
+              {folderParts.map((dir) => {
+                const segs = dir.replace(/\\/g, '/').split('/').filter(Boolean)
+                const shortLabel = segs.slice(-2).join('/') || dir
+                return (
+                  <span key={dir} className="chip row" style={{ gap: 6 }} title={dir}>
+                    <span>{shortLabel}</span>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      style={{ padding: '0 4px', minHeight: 0, lineHeight: 1 }}
+                      disabled={indexing}
+                      aria-label={t('Удалить папку {dir}', { dir: shortLabel })}
+                      onClick={async () => {
+                        const next = folderParts.filter((p) => p !== dir).join('; ')
+                        setDraft({ ...draft, projectDir: next })
+                        if (next) await reindexDir(next)
+                        else await api.profiles.upsert({ ...draft, projectDir: '' })
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )
+              })}
+            </div>
+          )}
           {indexInfo && <div className="small muted" role="status" aria-live="polite">{indexInfo}</div>}
           <div className="banner warn small">
             {t('Совет для защиты: держите в профиле только 1 папку нужного задания (или имя файла открытым на экране), чтобы модель не путала похожие скрипты.')}

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -862,5 +862,9 @@ describe('Security & ScreenAwareDefense hardening', () => {
     } finally {
       rmSync(omniDir, { recursive: true, force: true })
     }
+
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'))
+    expect(pkg.build.publish?.[0]).toMatchObject({ provider: 'github', owner: 'em6race', repo: 'Pragma' })
+    expect(pkg.build.nsis.artifactName).toBe('Pragma-Setup-${version}.${ext}')
   })
 })

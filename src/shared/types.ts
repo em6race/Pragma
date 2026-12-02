@@ -272,6 +272,13 @@ export interface OmniRouteStatus {
   error: string | null
 }
 
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up_to_date' | 'error'
+  version?: string
+  percent?: number
+  error?: string
+}
+
 export interface TelegramSettings {
   enabled: boolean
   chatId: string

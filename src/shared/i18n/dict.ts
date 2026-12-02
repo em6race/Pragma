@@ -1919,5 +1919,32 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'OmniRoute is running and connected as a fallback provider ({url}). Add free/paid accounts in its dashboard.',
     'OmniRoute запущено й підключено як запасний провайдер ({url}). Додайте в його панелі безкоштовні/платні акаунти.',
     'OmniRoute 已启动并作为备用提供商连接 ({url})。请在其面板中添加免费/付费账号。'
-  ]
+  ],
+  'Офлайн-режим: проверка обновлений отключена': [
+    'Offline mode: update check is disabled',
+    'Офлайн-режим: перевірку оновлень вимкнено',
+    '离线模式：已禁用检查更新'
+  ],
+  'Автообновление работает в установленной Windows-версии (Pragma Setup)': [
+    'Auto-update works in the installed Windows version (Pragma Setup)',
+    'Автооновлення працює у встановленій Windows-версії (Pragma Setup)',
+    '自动更新仅适用于已安装的 Windows 版本 (Pragma Setup)'
+  ],
+  'Доступно обновление v{v} — скачивается ({p}%)…': [
+    'Update v{v} available — downloading ({p}%)…',
+    'Доступне оновлення v{v} — завантаження ({p}%)…',
+    '有可用更新 v{v} — 正在下载 ({p}%)…'
+  ],
+  'Обновление v{v} готово к установке': [
+    'Update v{v} is ready to install',
+    'Оновлення v{v} готове до встановлення',
+    '更新 v{v} 已准备就绪'
+  ],
+  'Перезапустить и обновить': ['Restart & update', 'Перезапустити й оновити', '重启并更新'],
+  'Версия и обновления': ['Version & updates', 'Версія та оновлення', '版本与更新'],
+  'Проверить обновления': ['Check for updates', 'Перевірити оновлення', '检查更新'],
+  'Проверяю обновления…': ['Checking for updates…', 'Перевіряю оновлення…', '正在检查更新…'],
+  'Версия {v}': ['Version {v}', 'Версія {v}', '版本 {v}'],
+  'Обновление скачивается: {p}%': ['Downloading update: {p}%', 'Оновлення завантажується: {p}%', '正在下载更新：{p}%'],
+  'Установлена последняя версия': ['You are up to date', 'Установлена остання версія', '已是最新版本']
 }

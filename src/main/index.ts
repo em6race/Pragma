@@ -71,6 +71,7 @@ import { SecretStore } from './storage/secrets'
 import { normalizeAccelerator } from '@shared/shortcuts'
 import { SettingsStore } from './storage/settings'
 import { autodetectChatId, sendTestMessage, TelegramBridge } from './telegram/bridge'
+import { UpdaterManager } from './updater'
 import { appIcon, trayTemplateIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
 
@@ -115,6 +116,7 @@ const interrupted = db.recoverInterrupted()
 let secrets: SecretStore
 let registry: ProviderRegistry
 let omnirouteMgr: OmniRouteManager
+let updaterMgr: UpdaterManager
 let asr: AsrManager
 let assets: AsrAssets
 let ocr: Ocr
@@ -1145,6 +1147,9 @@ function registerIpc(): void {
     })
   )
   handle('km:diagnostics:log', () => db.recentDiag(100))
+  handle('km:updater:status', () => updaterMgr.status())
+  handle('km:updater:check', () => updaterMgr.check(true))
+  handle('km:updater:install', () => updaterMgr.installAndRestart())
   handle('km:diagnostics:report', async () => {
     if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps(loopbackExe)).catch(() => null))?.facts ?? null
     const st = s()
@@ -1182,6 +1187,7 @@ app.whenReady().then(() => {
   })
   registry = new ProviderRegistry(settings, secrets, guard)
   omnirouteMgr = new OmniRouteManager(join(dataDir, 'omniroute'), log, (st) => broadcast('km:omniroute', st))
+  updaterMgr = new UpdaterManager(s, __COPILOT_QA__, log, (st) => broadcast('km:updater', st))
   assets = new AsrAssets(join(dataDir, 'asr'), guard.fetch)
   ocr = new Ocr(join(dataDir, 'ocr'), guard.fetch)
   const dayStart = new Date()
@@ -1327,6 +1333,9 @@ app.whenReady().then(() => {
   ensureTray(icon)
   dashboard = makeDashboard()
   dashboard.setIcon(icon)
+  setTimeout(() => {
+    void updaterMgr.check(false)
+  }, 5000)
 })
 
 app.on('second-instance', showDashboard)

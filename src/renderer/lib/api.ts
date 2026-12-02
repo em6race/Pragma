@@ -25,7 +25,8 @@ import type {
   ShortcutResult,
   PlaybackDevice,
   SystemAudioMessage,
-  SystemAudioStart
+  SystemAudioStart,
+  UpdateStatus
 } from '@shared/types'
 
 interface Bridge {
@@ -35,6 +36,7 @@ interface Bridge {
   onSettings(cb: (s: Settings) => void): () => void
   onAsr(cb: (s: AsrStatus) => void): () => void
   onOmniRoute(cb: (st: OmniRouteStatus) => void): () => void
+  onUpdater(cb: (st: UpdateStatus) => void): () => void
   onCapture(cb: (m: CaptureMsg) => void): () => void
   onSystemAudio(cb: (m: SystemAudioMessage) => void): () => void
   onScroll(cb: (dir: number) => void): () => void
@@ -185,5 +187,10 @@ export const api = {
   diagnostics: () => call<DiagReport>('km:diagnostics'),
   diagReport: () => call<string>('km:diagnostics:report'),
   diagLog: () => call<{ at: number; kind: string; data: string }[]>('km:diagnostics:log'),
+  updater: {
+    status: () => call<UpdateStatus>('km:updater:status'),
+    check: () => call<UpdateStatus>('km:updater:check'),
+    install: () => call<boolean>('km:updater:install')
+  },
   open: (url: string) => call<void>('km:open', url)
 }

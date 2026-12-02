@@ -1,8 +1,8 @@
 import { t, tk } from '@shared/i18n'
 import { useEffect, useState } from 'react'
 import { SHORTCUT_LABEL } from '@shared/shortcuts'
-import type { AppSnapshot, AsrStatus, DiagReport, Settings, ShortcutAction, ShortcutResult } from '@shared/types'
-import { api, isMac } from '../../lib/api'
+import type { AppSnapshot, AsrStatus, DiagReport, Settings, ShortcutAction, ShortcutResult, UpdateStatus } from '@shared/types'
+import { api, isMac, km } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import { pretty, toAccelerator } from '../../lib/keys'
 import type { Ctx } from '../App'
@@ -45,7 +45,7 @@ export function SettingsPage({ ctx, snap, asr, tab }: { ctx: Ctx; snap: AppSnaps
       {cur === 'shortcuts' && <ShortcutsTab ctx={ctx} />}
       {cur === 'privacy' && <PrivacyTab ctx={ctx} />}
       {cur === 'usage' && <UsageTab ctx={ctx} snap={snap} />}
-      {cur === 'diagnostics' && <DiagnosticsTab />}
+      {cur === 'diagnostics' && <DiagnosticsTab ctx={ctx} />}
     </div>
   )
 }
@@ -668,11 +668,25 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   )
 }
 
-function DiagnosticsTab() {
+function DiagnosticsTab({ ctx }: { ctx: Ctx }) {
   const [rep, setRep] = useState<DiagReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [log, reloadLog] = useAsync(() => api.diagLog(), [])
+  const [upd, setUpd] = useState<UpdateStatus | null>(null)
+  const [updBusy, setUpdBusy] = useState(false)
+  useEffect(() => {
+    void api.updater.status().then(setUpd).catch(() => {})
+    return km.onUpdater(setUpd)
+  }, [])
+  const checkUpdate = async () => {
+    setUpdBusy(true)
+    try {
+      setUpd(await api.updater.check())
+    } finally {
+      setUpdBusy(false)
+    }
+  }
   const run = async () => {
     setBusy(true)
     setErr(null)
@@ -687,6 +701,35 @@ function DiagnosticsTab() {
   }
   return (
     <div className="col" style={{ gap: 16 }}>
+      <Section
+        title={t('Версия и обновления')}
+        aside={
+          upd?.state === 'downloaded' ? (
+            <button className="btn primary sm" onClick={() => void api.updater.install()}>
+              {t('Перезапустить и обновить')}
+            </button>
+          ) : (
+            <button className="btn sm" disabled={updBusy || upd?.state === 'checking' || upd?.state === 'downloading'} onClick={() => void checkUpdate()}>
+              {updBusy || upd?.state === 'checking' ? t('Проверяю обновления…') : t('Проверить обновления')}
+            </button>
+          )
+        }
+      >
+        <div className="row between wrap small">
+          <span>{t('Версия {v}', { v: `${ctx.init.version}${ctx.init.build ? ` (${ctx.init.build})` : ''}` })}</span>
+          <span className="muted">
+            {upd?.state === 'downloaded'
+              ? t('Обновление v{v} готово к установке', { v: upd.version ?? '' })
+              : upd?.state === 'downloading' || upd?.state === 'available'
+                ? t('Обновление скачивается: {p}%', { p: upd.percent ?? 0 })
+                : upd?.state === 'up_to_date'
+                  ? t('Установлена последняя версия')
+                  : upd?.state === 'error'
+                    ? (upd.error ?? '')
+                    : ''}
+          </span>
+        </div>
+      </Section>
       <Section
         title={t('Проверка системы')}
         aside={

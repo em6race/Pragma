@@ -32,6 +32,7 @@ jobs:
           set -e
           mkdir upload
           cp release/*.exe release/*.blockmap upload/
+          if ls release/*.yml >/dev/null 2>&1; then cp release/*.yml upload/; fi
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then cp "$notes" upload/release-notes.md; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -93,6 +94,8 @@ jobs:
           \`$sha\`
           NOTES
           fi
-          gh release create "$TAG" release/*.exe release/*.blockmap \
+          assets=(release/*.exe release/*.blockmap)
+          if ls release/*.yml >/dev/null 2>&1; then assets+=(release/*.yml); fi
+          gh release create "$TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Pragma $TAG" --notes-file notes.md

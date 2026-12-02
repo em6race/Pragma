@@ -261,6 +261,16 @@ export function Overlay() {
 
       <footer className="ov-foot">
         <span className="faint grow">{provenance(say ?? a.points)}</span>
+        {fullAnswer && (
+          <button
+            className="ov-link"
+            style={{ marginRight: 0, fontSize: '11px', padding: 0 }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={copyAnswer}
+          >
+            {copied ? `✓ ${t('Копировать')}` : t('Копировать')}
+          </button>
+        )}
         {snap.cost.unknownPriced > 0 && <span className="faint">{t('Цена неизвестна')}</span>}
       </footer>
     </div>

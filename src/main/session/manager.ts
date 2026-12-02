@@ -712,6 +712,7 @@ export class SessionManager {
       kind,
       profile,
       answerLang: s.answerLang,
+      speechLang: s.asr.language,
       uiLang: s.uiLang,
       bilingualUaHint: s.bilingualUaHint,
       transcript: this.finals.filter((f) => f.endMs >= windowStart && f.endMs <= q.endMs + 1000),

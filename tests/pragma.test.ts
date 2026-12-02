@@ -682,5 +682,22 @@ describe('Security & ScreenAwareDefense hardening', () => {
       screen: { task: 'review', withCode: true, codeLang: 'C' }
     })
     expect(skScreen.messages[0].content).toContain('Answer in Slovak.')
+
+    const legacyUkSk = buildPrompt({
+      question: 'Co sa stane ked pipe sa zavrie?',
+      kind: 'screen',
+      profile,
+      answerLang: 'uk_sk' as unknown as 'auto',
+      speechLang: 'sk',
+      uiLang: 'uk',
+      bilingualUaHint: true,
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: [],
+      screen: { task: 'review', withCode: true, codeLang: 'Bash' }
+    })
+    expect(legacyUkSk.messages[0].content).toContain('Answer in Slovak.')
+    expect(legacyUkSk.messages[0].content).toContain('🇺🇦')
+    expect(legacyUkSk.messages[0].content).toContain('Never use LaTeX')
   })
 })

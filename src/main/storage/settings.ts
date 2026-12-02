@@ -85,7 +85,12 @@ export class SettingsStore {
   ) {
     const file = readJson<DeepPartial<Settings>>(settingsPath)
     // A fresh install follows the OS language; an existing settings file without uiLang predates the choice and has always meant Russian.
-    this.current = deepMerge({ ...DEFAULT_SETTINGS, uiLang: file ? 'ru' : systemLang }, file ?? undefined)
+    const merged = deepMerge({ ...DEFAULT_SETTINGS, uiLang: file ? 'ru' : systemLang }, file ?? undefined)
+    if ((merged.answerLang as string) === 'uk_sk') {
+      merged.answerLang = 'sk'
+      merged.bilingualUaHint = true
+    }
+    this.current = merged
     this.providerList = readJson<ProviderConfig[]>(providersPath) ?? []
     const migrated = Object.fromEntries(Object.entries(this.current.shortcuts).map(([a, k]) => [a, typeof k === 'string' ? migrateAccelerator(k) : k]))
     if (JSON.stringify(migrated) !== JSON.stringify(this.current.shortcuts)) {

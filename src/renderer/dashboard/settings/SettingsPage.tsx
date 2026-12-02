@@ -321,7 +321,15 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
       <Section title={t('Двуязычные подсказки и защита')}>
         <Toggle
           on={ctx.settings.bilingualUaHint}
-          onChange={(v) => void ctx.patch({ bilingualUaHint: v })}
+          onChange={(v) => {
+            void ctx.patch({ bilingualUaHint: v })
+            void api.profiles.list().then((list) => {
+              const curProfile = list.find((p) => p.id === ctx.settings.activeProfileId)
+              if (curProfile && curProfile.bilingualUa !== v) {
+                void api.profiles.upsert({ ...curProfile, bilingualUa: v })
+              }
+            })
+          }}
           label={t('Показывать краткий перевод / подсказку для себя (🇺🇦)')}
           hint={t('В конце короткого ответа модель добавит строку 🇺🇦 с сутью на украинском, даже если отвечать нужно на словацком или английском.')}
         />

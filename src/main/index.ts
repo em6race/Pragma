@@ -507,7 +507,8 @@ async function quickSnapScreen(): Promise<void> {
   const snap = await captureDisplayPng(screenCtx())
   if (!snap) return
   await dispatchScreenImage(snap.png, screenCtx(), async (img, ocrText) => {
-    await sessionMgr.screen(img, ocrText, sessionMgr.mode === 'tasks' ? 'solve' : 'review', true, '')
+    const isTasks = sessionMgr.mode === 'tasks'
+    await sessionMgr.screen(img, ocrText, isTasks ? 'solve' : 'review', !isTasks, '')
   })
 }
 
@@ -1258,7 +1259,10 @@ app.whenReady().then(() => {
     onTogglePause: () => toggleListen(),
     onPanicStop: () => stopSession(),
     onAskText: (text) => sessionMgr.askTyped(text, 'telegram'),
-    onAskPhoto: async (image, caption) => await sessionMgr.screen(image, null, 'review', true, '', caption, 'telegram'),
+    onAskPhoto: async (image, caption) => {
+      const isTasks = sessionMgr.mode === 'tasks'
+      return await sessionMgr.screen(image, null, isTasks ? 'solve' : 'review', !isTasks, '', caption, 'telegram')
+    },
     onExpand: () => sessionMgr.answerNow('deep', 'manual'),
     onCancel: () => sessionMgr.nextQuestion(),
     log

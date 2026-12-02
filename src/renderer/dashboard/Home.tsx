@@ -5,15 +5,17 @@ import { useAsync } from '../lib/hooks'
 import { t } from '@shared/i18n'
 import { pretty } from '../lib/keys'
 import type { Ctx } from './App'
-import { fmtDate, Status } from './ui'
+import { fmtDate, Status, Toggle } from './ui'
 
 export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   const [mode, setMode] = useState<SessionStartOptions['mode']>('practice')
   const [preview] = useAsync(() => api.preview(), [ctx.settings.roles])
   const [sessions] = useAsync(() => api.history.list(), [snap.sessionId])
-  const [profiles] = useAsync(() => api.profiles.list(), [])
-  const st = snap.status
   const s = ctx.settings
+  const [profiles, reloadProfiles] = useAsync(() => api.profiles.list(), [s.activeProfileId])
+  const st = snap.status
+  const activeProfile = profiles?.find((p) => p.id === s.activeProfileId)
+  const uaHintOn = s.bilingualUaHint && activeProfile?.bilingualUa !== false
   const noModel = !s.roles.quick_answer
   const noAsr = st.asr.state === 'warn' || (st.asr.state === 'error' && !snap.sessionId)
   const keys = s.shortcuts
@@ -47,6 +49,19 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
                   ? t('Без прослушивания речи: быстрое решение тестов и задач по снимку экрана (F8, Ctrl+Alt+S) или тексту — сразу точный ответ и пояснение.')
                   : t('Без подсказок: транскрипт встречи и вопросы сохраняются локально.')}
           </div>
+          {mode !== 'meeting' && (
+            <Toggle
+              on={uaHintOn}
+              onChange={(v) => {
+                void ctx.patch({ bilingualUaHint: v })
+                if (activeProfile && activeProfile.bilingualUa !== v) {
+                  void api.profiles.upsert({ ...activeProfile, bilingualUa: v }).then(() => reloadProfiles())
+                }
+              }}
+              label={t('Подсказки на украинском (🇺🇦)')}
+              hint={t('Короткое пояснение сути на украинском в конце ответа, если вопрос на другом языке.')}
+            />
+          )}
           <div className="row wrap" style={{ gap: 10, marginTop: 4 }}>
             {snap.sessionId ? (
               <>

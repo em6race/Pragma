@@ -792,9 +792,29 @@ describe('Security & ScreenAwareDefense hardening', () => {
       transcript: [],
       earlierQuestions: [],
       knowledge: [],
-      screen: { task: 'solve', withCode: true, codeLang: '' }
+      screen: { task: 'solve', withCode: false, codeLang: '' }
     })
     expect(solverPrompt.messages[0].content).toContain('Problem & Test Solver mode')
     expect(solverPrompt.messages[0].content).toContain('Direct test/quiz/problem solver')
+    expect(solverPrompt.messages[0].content).toContain('without fenced code blocks')
+    expect(solverPrompt.messages[0].content).toContain('automatically detect the primary language of the test/question')
+    expect(solverPrompt.messages[0].content).not.toContain('Answer in Slovak.')
+    expect(solverPrompt.messages[0].content).not.toContain('Answer in Ukrainian.')
+    expect(solverPrompt.messages[0].content).toContain('ONLY if the detected language of the test/question is NOT Ukrainian')
+
+    const solverNoUaHint = buildPrompt({
+      question: '[Screen] Solve test / problem',
+      kind: 'screen',
+      sessionMode: 'tasks',
+      profile: { id: 'p1', name: 'OS', preset: 'os_lab', style: 'short', notes: '', bilingualUa: true },
+      answerLang: 'sk',
+      uiLang: 'uk',
+      bilingualUaHint: false,
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: [],
+      screen: { task: 'solve', withCode: false, codeLang: '' }
+    })
+    expect(solverNoUaHint.messages[0].content).not.toContain('🇺🇦')
   })
 })

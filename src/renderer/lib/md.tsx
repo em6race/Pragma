@@ -6,7 +6,7 @@ interface Piece {
 }
 
 // I draw a streaming answer up to 30 times a second, so a model that has run away must not make that slow.
-const MAX_PARSED = 20_000
+const MAX_PARSED = 40_000
 
 /** What gets parsed and what is shown as it is. */
 function limit(text: string): [head: string, rest: string] {

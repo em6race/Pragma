@@ -136,8 +136,8 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
   const budget = p.wholeCode
     ? {
         ...baseBudget,
-        knowledge: 14_000,
-        maxTokens: p.kind === 'deep' || p.kind === 'screen' ? 1800 : p.kind === 'points' ? 1050 : 750
+        knowledge: 18_000,
+        maxTokens: p.kind === 'points' ? 900 : 4096
       }
     : baseBudget
   const rawLang = p.answerLang as string
@@ -171,13 +171,24 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
       p.kind === 'screen' && p.screen
         ? screenFormat(p.screen)
         : p.wholeCode && p.kind === 'say'
-          ? 'Walk through EVERY logical block/function of the file shown on screen or in <project_code> sequentially from top to bottom (1–2 concise spoken sentences per block with block/function name and line range), NOT a 2-sentence overview.'
+          ? [
+              'Split the entire script/file from <project_code> (and <screen> if shown) into sequential logical blocks/phases/functions from line 1 to the end (never stop early or give a vague overview). For EACH block output strictly:',
+              '#### <N>/<TOTAL> — <Block/Function Name> (<file>, рядки <start>–<end>)',
+              '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian explaining what this block does.',
+              `- **🇸🇰 Як сказати:** 1–2 confident first-person sentences in ${LANG_NAME[lang]} for the mentor.`,
+              '- **🔍 Кожен рядок:**',
+              `  - [line] \`code snippet\` -> concise explanation in ${LANG_NAME[lang]} (коротко українською)`,
+              '  (Cover EVERY significant line or tight line range in that block sequentially without skipping.)',
+              '- **📖 Словник:** 3–6 key variables, arrays, flags, or commands used in this block (`name` -> SK explanation (UA)).'
+            ].join('\n')
           : p.wholeCode && p.kind === 'points'
-            ? 'Write 6–10 sequential bullet points starting with "• " covering EVERY block and function from line 1 to the end of the file with exact [file:line-range]. No intro or outro line.'
+            ? `Write 3–5 likely mentor follow-up or trap questions about this code (` +
+              `• **Питання:** ... -> **Відповідь:** ... [file:line]` +
+              ` in ${LANG_NAME[lang]} with short Ukrainian gloss), instead of repeating the block walkthrough.`
             : FORMAT[p.kind as Exclude<AnswerKind, 'screen'>]
     }`
   ]
-  if (useUaHint) {
+  if (useUaHint && !(p.wholeCode && p.kind === 'say')) {
     systemLines.push(
       `- Bilingual helper: right after the ${LANG_NAME[lang]} answer, add a blank line and a concise 1-sentence Ukrainian self-hint starting with "🇺🇦 ".`
     )

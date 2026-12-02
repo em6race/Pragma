@@ -195,7 +195,7 @@ export function Overlay() {
               {!q && live && <div className="ov-q faint">{live}</div>}
               {say?.text ? (
                 <div className="ov-say">
-                  {say.kind === 'screen' ? (
+                  {say.kind === 'screen' || say.text.includes('\n') ? (
                     <Markdown text={say.text} streaming={say.status === 'streaming'} />
                   ) : (
                     <MarkdownInline text={say.text} streaming={say.status === 'streaming'} />

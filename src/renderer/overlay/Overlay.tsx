@@ -100,7 +100,7 @@ export function Overlay() {
   const live = snap.partial.remote || snap.partial.user
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
   const bullets = bulletLines(a.points?.text ?? '')
-  const points = bullets.slice(0, expanded ? 5 : 3)
+  const points = bullets.slice(0, expanded ? 12 : 8)
   const fullAnswer = [say?.text, a.points?.text, deep?.text].filter(Boolean).join('\n\n')
   const prov = provenance(say ?? a.points)
   const buildLabel = init.build ? `v${init.version} · ${init.build}` : `v${init.version}`

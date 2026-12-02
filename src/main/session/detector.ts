@@ -38,19 +38,20 @@ const CODING = [
   /(напишіть|напиши|реалізуйте|реалізуй) (функцію|метод|клас|запит|алгоритм|код)|алгоритм|складність|зв'язаний список|бінарне дерево/
 ]
 
+const WHOLE_CODE_RE =
+  /(cel[ýúé]\s+(?:k[oó]d|skript|súbor|program)|všetok\s+k[oó]d|po\s+blok[oa]ch|po\s+funkci[aá]ch|po\s+častiach|blok\s+po\s+bloku|od\s+začiatku\s+do\s+konca|(?:prečítaj|rečitaj|prejdi|popíš|vysvetli)\s+(?:mi\s+)?(?:svoj|svoy|tento|cel[ýú])?\s*(?:k[oó]d|skript|súbor)|(?:ввесь|весь|цілий|целый)\s+(?:код|скрипт|файл)|по\s+блоках|по\s+функціях|построчно|по\s+рядках|whole\s+(?:code|script|file)|entire\s+(?:code|script|file)|line\s+by\s+line|walk\s+me\s+through\s+(?:the\s+)?(?:code|script))/u
+
 const SCREEN = [
   /\b(on (the|my|your) screen|i('m| am) sharing|this code|look at (this|the code)|in this snippet|what does this (code|function) do|read (the )?(whole|entire) code|walk me through (the )?(whole |entire )?code)\b/,
   /(на экране|я расшарил|посмотрите на (код|экран)|этот код|в этом фрагменте|что делает (этот|эта) |(прочитай|прочти|объясни|разбери) (мне )?(весь|всю|целый) (код|скрипт|файл|программу))/,
   /(на екрані|подивіться на (код|екран)|цей код|у цьому фрагменті|що робить (цей|ця) |(прочитай|поясни|розбери) (мені )?(ввесь|весь|цілий) (код|скрипт|файл|програму))/u,
-  /(na obrazovke|zdieľam obrazovku|tento k[oó]d|pozrite sa na (k[oó]d|obrazovku)|čo rob[ií] (tento|táto|toto) |(prečítaj|prejdi|vysvetli|popíš) (mi )?(cel[ýúé]|všetok) (k[oó]d|skript|súbor|program))/u,
+  /(na obrazovke|zdieľam obrazovku|tento k[oó]d|pozrite sa na (k[oó]d|obrazovku)|čo rob[ií] (tento|táto|toto) )/u,
+  WHOLE_CODE_RE,
   /(?:(?<!\p{L})(?:line|lines|rows?|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})\s*(?:#|№|č\.?|no\.?)?\s*\d+(?!\p{L})|(?<!\p{L})\d+\s*(?:[-–.]?\s*(?:му|го|й)\s*)?(?:line|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})(?!\p{L})|(?<![\p{L}\d])[Ll]\d{1,5}(?!\p{L}))/u
 ]
 
 export function isWholeCodeRequest(raw: string): boolean {
-  const t = normalize(raw)
-  return /(cel[ýúé]\s+(?:k[oó]d|skript|súbor|program)|všetok\s+k[oó]d|od\s+začiatku\s+do\s+konca|(?:ввесь|весь|цілий|целый)\s+(?:код|скрипт|файл)|построчно|по\s+рядках|whole\s+(?:code|script|file)|entire\s+(?:code|script|file)|line\s+by\s+line)/u.test(
-    t
-  )
+  return WHOLE_CODE_RE.test(normalize(raw))
 }
 
 const LEAD_EN =

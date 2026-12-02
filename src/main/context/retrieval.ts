@@ -107,25 +107,29 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
     }
   }
 
-  for (const r of index.search(query, k * 2)) {
+  const searchHits = index.search(query, k * 2)
+  if (wholeCode) {
+    // Anchor on the primary code file (explicitly matched or the main indexed code doc) and keep ALL its chunks L1..end first.
+    const matchedCodeDoc = searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ?? allChunks.find((c) => c.kind === 'code')?.documentId
+    if (matchedCodeDoc) {
+      const fileChunks = allChunks
+        .filter((c) => c.documentId === matchedCodeDoc)
+        .sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
+      for (const ch of fileChunks) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id)
+          hits.push(ch)
+          if (hits.length >= k) return hits
+        }
+      }
+    }
+  }
+
+  for (const r of searchHits) {
     if (seen.has(r.chunk.id)) continue
     seen.add(r.chunk.id)
     hits.push(r.chunk)
     if (hits.length >= k) break
-  }
-
-  // When walking through an entire script/codebase, expand sequential code chunks from the matched document (or all code docs).
-  if (wholeCode && hits.length < k) {
-    const primaryDoc = hits.find((h) => h.kind === 'code')?.documentId ?? allChunks.find((c) => c.kind === 'code')?.documentId
-    if (primaryDoc) {
-      for (const ch of allChunks) {
-        if (ch.documentId === primaryDoc && !seen.has(ch.id)) {
-          seen.add(ch.id)
-          hits.push(ch)
-          if (hits.length >= k) break
-        }
-      }
-    }
   }
 
   // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks.

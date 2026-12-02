@@ -136,8 +136,8 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
   const budget = p.wholeCode
     ? {
         ...baseBudget,
-        knowledge: p.kind === 'deep' || p.kind === 'screen' ? 14_000 : 8_500,
-        maxTokens: p.kind === 'deep' || p.kind === 'screen' ? 1800 : 520
+        knowledge: 14_000,
+        maxTokens: p.kind === 'deep' || p.kind === 'screen' ? 1800 : p.kind === 'points' ? 1050 : 750
       }
     : baseBudget
   const rawLang = p.answerLang as string
@@ -167,7 +167,15 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
     `- Answer in ${LANG_NAME[lang]}. All headings, bullet points, and explanations MUST be in ${LANG_NAME[lang]} (never switch to English headings). Keep technical identifiers and commands in their original spelling (PostgreSQL, FastAPI, getopt, WDA_EXCLUDEFROMCAPTURE).`,
     `- Style: ${STYLE[p.profile.style]}`,
     `- Context: ${PRESET_HINT[p.profile.preset]}`,
-    `Format: ${p.kind === 'screen' && p.screen ? screenFormat(p.screen) : FORMAT[p.kind as Exclude<AnswerKind, 'screen'>]}`
+    `Format: ${
+      p.kind === 'screen' && p.screen
+        ? screenFormat(p.screen)
+        : p.wholeCode && p.kind === 'say'
+          ? 'Walk through EVERY logical block/function of the file shown on screen or in <project_code> sequentially from top to bottom (1–2 concise spoken sentences per block with block/function name and line range), NOT a 2-sentence overview.'
+          : p.wholeCode && p.kind === 'points'
+            ? 'Write 6–10 sequential bullet points starting with "• " covering EVERY block and function from line 1 to the end of the file with exact [file:line-range]. No intro or outro line.'
+            : FORMAT[p.kind as Exclude<AnswerKind, 'screen'>]
+    }`
   ]
   if (useUaHint) {
     systemLines.push(

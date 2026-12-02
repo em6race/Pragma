@@ -40,7 +40,7 @@ export function ProviderForm({
     setPreset(p)
     setLabel(t(presets[p].label))
     setBaseUrl(presets[p].baseUrl)
-    setTimeoutMs(p === 'ollama' || p === 'lmstudio' || p === 'custom' ? 30000 : 12000)
+    setTimeoutMs(p === 'ollama' || p === 'lmstudio' || p === 'custom' || p === 'omniroute' || p === 'openrouter' ? 25000 : 15000)
   }
 
   const save = async () => {

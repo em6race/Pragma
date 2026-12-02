@@ -669,7 +669,10 @@ describe('Security & ScreenAwareDefense hardening', () => {
       }
       expect(primaryCalls).toEqual(['paid-model'])
 
-      const rpmErr = fromHttp(429, 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 15. Please retry in 24.2s')
+      const rpmErr = fromHttp(
+        429,
+        'You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generate_content_free_tier_requests, limit: 15. Please retry in 24.2s'
+      )
       expect(rpmErr.appError.code).toBe('rate_limit')
       expect(rpmErr.appError.retryAfterMs).toBe(24200)
       expect(pickBestModel('gemini', 'quick_answer', [])).toBe('gemini-flash-lite-latest')

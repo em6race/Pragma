@@ -5,8 +5,10 @@ export const FAST_MODELS: Record<string, string[]> = {
   openrouter: [
     'openai/gpt-4.1-mini',
     'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3.5-super-vl:free',
     'openrouter/free',
     'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3.5-lightning:free',
     'google/gemini-2.5-flash'
   ],
   omniroute: ['auto', 'gemini-flash-lite-latest', 'gpt-4.1-mini'],

@@ -1013,7 +1013,7 @@ export class SessionManager {
           return
         }
         const candidate =
-          switches < 3 && !rawText && ['timeout', 'server', 'rate_limit', 'quota', 'network', 'not_found'].includes(err.code)
+          switches < 5 && !rawText && ['timeout', 'server', 'rate_limit', 'quota', 'network', 'not_found'].includes(err.code)
             ? this.d.fallback(role, target.cfg.id, tried)
             : null
         if (['quota', 'rate_limit', 'timeout', 'server', 'network', 'not_found'].includes(err.code)) {

@@ -745,11 +745,22 @@ export class SessionManager {
     const wholeCode = isWholeCodeRequest(q.text) || walkCont || Boolean(explicitWalk)
     const contextHint = [resolvedScreen?.ocrText ?? '', ...recentTranscript.slice(-4).map((t) => t.text)].join(' ').trim()
     let knowledge: Chunk[] = []
-    let codeWalk: { docName: string; startLine: number; endLine: number; totalLines: number; blockTitle?: string; blockIndex?: number; totalBlocks?: number } | null = null
+    let codeWalk: {
+      docName: string
+      startLine: number
+      endLine: number
+      totalLines: number
+      blockTitle?: string
+      blockIndex?: number
+      totalBlocks?: number
+      blockStartLine?: number
+      blockEndLine?: number
+      startsBlock?: boolean
+    } | null = null
     if (wholeCode && this.index) {
       const startAt = explicitWalk?.startLine ?? (walkCont ? this.snap.walkProgress!.endLine + 1 : 1)
       const docId = explicitWalk?.docId ?? (walkCont ? this.snap.walkProgress!.docId : undefined)
-      const slice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 90, docId)
+      const slice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 40, docId)
       if (slice) {
         knowledge = [slice.chunk]
         codeWalk = {
@@ -759,7 +770,10 @@ export class SessionManager {
           totalLines: slice.totalLines,
           blockTitle: slice.blockTitle,
           blockIndex: slice.blockIndex,
-          totalBlocks: slice.totalBlocks
+          totalBlocks: slice.totalBlocks,
+          blockStartLine: slice.blockStartLine,
+          blockEndLine: slice.blockEndLine,
+          startsBlock: slice.startsBlock
         }
         if (kind === 'say') {
           this.snap.walkProgress = { docId: slice.docId, ...codeWalk }
@@ -907,11 +921,11 @@ export class SessionManager {
           return
         }
 
-        // Auto-continue next logical function/block on background for whole-code walkthroughs without manual clicks.
+        // Auto-continue next 40-line slice: keep same bullet list without separator when inside same function, insert divider only on new function.
         if (kind === 'say' && codeWalk && codeWalk.endLine < codeWalk.totalLines && this.index && !ctrl.signal.aborted && this.board.isActive(q.questionId, q.revision)) {
-          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 90, this.snap.walkProgress?.docId)
+          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 40, this.snap.walkProgress?.docId)
           if (nextSlice) {
-            prefixText = combined.trimEnd() + '\n\n---\n\n'
+            prefixText = combined.trimEnd() + (nextSlice.startsBlock ? '\n\n---\n\n' : '\n')
             publish({ ...ev, text: prefixText, status: 'streaming' })
             codeWalk = {
               docName: nextSlice.docName,
@@ -920,7 +934,10 @@ export class SessionManager {
               totalLines: nextSlice.totalLines,
               blockTitle: nextSlice.blockTitle,
               blockIndex: nextSlice.blockIndex,
-              totalBlocks: nextSlice.totalBlocks
+              totalBlocks: nextSlice.totalBlocks,
+              blockStartLine: nextSlice.blockStartLine,
+              blockEndLine: nextSlice.blockEndLine,
+              startsBlock: nextSlice.startsBlock
             }
             this.snap.walkProgress = { docId: nextSlice.docId, ...codeWalk }
             this.d.emit()

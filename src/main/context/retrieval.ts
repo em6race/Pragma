@@ -94,6 +94,10 @@ export interface CodeSliceResult {
   blockTitle: string
   blockIndex: number
   totalBlocks: number
+  blockStartLine: number
+  blockEndLine: number
+  startsBlock: boolean
+  endsBlock: boolean
 }
 
 function detectBlockLabel(raw: string): string | null {
@@ -157,14 +161,14 @@ export function splitIntoCodeBlocks(nonEmptyNums: number[], byLine: Map<number, 
   return blocks
 }
 
-/** Extracts an entire logical function/block starting at or after `startLine` for function-boundary walkthroughs. */
+/** Extracts up to `windowLines` non-empty lines within the current logical function/block without crossing into the next function. */
 export function extractCodeSlice(
   index: Bm25Index,
   allChunks: Chunk[],
   query: string,
   contextHint = '',
   startLine = 1,
-  windowLines = 90,
+  windowLines = 40,
   preferredDocId?: string
 ): CodeSliceResult | null {
   const codeChunks = allChunks.filter((c) => c.kind === 'code')
@@ -198,31 +202,42 @@ export function extractCodeSlice(
   const nonEmptyNums = [...byLine.keys()].filter((ln) => (byLine.get(ln) ?? '').trim() !== '').sort((a, b) => a - b)
   if (!nonEmptyNums.length) return null
   const totalLines = nonEmptyNums[nonEmptyNums.length - 1]
-  const blocks = splitIntoCodeBlocks(nonEmptyNums, byLine, windowLines)
+  const blocks = splitIntoCodeBlocks(nonEmptyNums, byLine, Math.max(windowLines * 2, 80))
   const idx = blocks.findIndex((b) => b.endLine >= startLine)
   if (idx < 0) return null
   const block = blocks[idx]
-  const sliceLines = block.lines.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
+  const remainingInBlock = block.lines.filter((ln) => ln >= startLine)
+  if (!remainingInBlock.length) return null
+  const picked = remainingInBlock.slice(0, windowLines)
+  const from = picked[0]
+  const to = picked[picked.length - 1]
+  const startsBlock = from === block.startLine
+  const endsBlock = to === block.endLine
+  const sliceLines = picked.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
   const docName = docChunks[0].filePath || docChunks[0].docName
   return {
     docId,
     docName,
-    startLine: block.startLine,
-    endLine: block.endLine,
+    startLine: from,
+    endLine: to,
     totalLines,
     blockTitle: block.label,
     blockIndex: idx + 1,
     totalBlocks: blocks.length,
+    blockStartLine: block.startLine,
+    blockEndLine: block.endLine,
+    startsBlock,
+    endsBlock,
     chunk: {
-      id: `${docId}:walk:${block.startLine}-${block.endLine}`,
+      id: `${docId}:walk:${from}-${to}`,
       documentId: docId,
       docName,
       kind: 'code',
-      section: `${docName} · ${block.label} L${block.startLine}-${block.endLine}`,
+      section: `${docName} · ${block.label} L${from}-${to}`,
       text: sliceLines.join('\n'),
       filePath: docChunks[0].filePath,
-      lineStart: block.startLine,
-      lineEnd: block.endLine
+      lineStart: from,
+      lineEnd: to
     }
   }
 }

@@ -15,7 +15,18 @@ export interface PromptInput {
   earlierQuestions: string[]
   knowledge: Chunk[]
   wholeCode?: boolean
-  codeWalk?: { docName: string; startLine: number; endLine: number; totalLines: number; blockTitle?: string; blockIndex?: number; totalBlocks?: number } | null
+  codeWalk?: {
+    docName: string
+    startLine: number
+    endLine: number
+    totalLines: number
+    blockTitle?: string
+    blockIndex?: number
+    totalBlocks?: number
+    blockStartLine?: number
+    blockEndLine?: number
+    startsBlock?: boolean
+  } | null
   screen?: { task: ScreenTask; withCode: boolean; codeLang: string; ocrText?: string; image?: ChatImage }
 }
 
@@ -173,21 +184,28 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
       p.kind === 'screen' && p.screen
         ? screenFormat(p.screen)
         : isWalk && p.kind === 'say'
-          ? [
-              p.codeWalk
-                ? `Explain ONLY this complete function/block ("${p.codeWalk.blockTitle ?? 'Block'}", lines ${p.codeWalk.startLine}–${p.codeWalk.endLine} of ${p.codeWalk.totalLines}) from "${p.codeWalk.docName}" in <project_code>. Stop cleanly right after line [${p.codeWalk.endLine}] where this function/block ends — the next function will follow in the next part.`
-                : 'Explain the requested function/block from <project_code> line-by-line.',
-              'Start IMMEDIATELY with the heading — NO greeting, NO "Samozrejme", NO glossary/dictionary section ("Словник").',
-              'Use this exact structure:',
-              p.codeWalk
-                ? `#### ${p.codeWalk.blockIndex ?? 1}/${p.codeWalk.totalBlocks ?? 1} — ${p.codeWalk.blockTitle ?? 'Block'} (${p.codeWalk.docName}, рядки ${p.codeWalk.startLine}–${p.codeWalk.endLine} / кінець функції на [${p.codeWalk.endLine}])`
-                : '#### <Block/Function name> (<file>, рядки <start>–<end>)',
-              '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this function/block does.',
-              `- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`,
-              '- **🔍 Кожен рядок:**',
-              `One bullet per EVERY line in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] strictly through [${p.codeWalk?.endLine ?? '<end>'}] inclusive. NEVER skip a line, NEVER omit closing lines like [${p.codeWalk?.endLine ?? 'end'}], NEVER collapse multiple statements into a range like [31-43]. Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
-              `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
-            ].join('\n')
+          ? p.codeWalk?.startsBlock === false
+            ? [
+                `Continue the SAME unfinished function/block "${p.codeWalk.blockTitle ?? 'Block'}" seamlessly from line [${p.codeWalk.startLine}] through [${p.codeWalk.endLine}] in <project_code>.`,
+                'DO NOT output any heading, divider ("---"), greeting, "🇺🇦 Суть", "🇸🇰 Як сказати", "🔍 Кожен рядок", or glossary.',
+                `Output ONLY one bullet per EVERY line provided in <project_code> (${p.codeWalk.startLine}..${p.codeWalk.endLine}) in ascending order. Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY line:`,
+                `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
+              ].join('\n')
+            : [
+                p.codeWalk
+                  ? `Explain function/block "${p.codeWalk.blockTitle ?? 'Block'}" lines ${p.codeWalk.startLine}–${p.codeWalk.endLine} (full function spans ${p.codeWalk.blockStartLine ?? p.codeWalk.startLine}–${p.codeWalk.blockEndLine ?? p.codeWalk.endLine} in "${p.codeWalk.docName}").`
+                  : 'Explain the requested function/block from <project_code> line-by-line.',
+                'Start IMMEDIATELY with the heading — NO greeting, NO "Samozrejme", NO glossary/dictionary section ("Словник").',
+                'Use this exact structure:',
+                p.codeWalk
+                  ? `#### ${p.codeWalk.blockIndex ?? 1}/${p.codeWalk.totalBlocks ?? 1} — ${p.codeWalk.blockTitle ?? 'Block'} (${p.codeWalk.docName}, рядки ${p.codeWalk.blockStartLine ?? p.codeWalk.startLine}–${p.codeWalk.blockEndLine ?? p.codeWalk.endLine})`
+                  : '#### <Block/Function name> (<file>, рядки <start>–<end>)',
+                '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this function/block does.',
+                `- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`,
+                '- **🔍 Кожен рядок:**',
+                `One bullet per EVERY line in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] strictly through [${p.codeWalk?.endLine ?? '<end>'}] inclusive. NEVER skip a line, NEVER collapse multiple lines into a range like [31-43]. Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
+                `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
+              ].join('\n')
           : isWalk && p.kind === 'points'
             ? `Write 3–5 likely mentor follow-up questions about these lines (` +
               `• **Питання:** ... -> **Відповідь:** ... [file:line]` +

@@ -112,8 +112,11 @@ export function App() {
               {t('Аварийная остановка')}
             </button>
           )}
-          <div className="faint small">
-            v{init.version} · {settings.offline ? t('офлайн') : 'BYOK'}
+          <div className="faint small" title={init.build ? `v${init.version} · ${init.build}` : `v${init.version}`}>
+            <div>
+              v{init.version} · {settings.offline ? t('офлайн') : 'BYOK'}
+            </div>
+            {init.build && <div className="mono">{init.build}</div>}
           </div>
         </div>
       </aside>

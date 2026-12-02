@@ -616,10 +616,13 @@ function ensureTray(icon: Electron.NativeImage): void {
   refreshTray()
 }
 
+const BUILD_TAG = typeof __PRAGMA_BUILD__ === 'string' && __PRAGMA_BUILD__ ? __PRAGMA_BUILD__ : 'dev'
+
 function refreshTray(): void {
   if (!tray || tray.isDestroyed()) return
   const active = sessionMgr.active
-  tray.setToolTip(active ? (sessionMgr.snap.listening ? t('Pragma — слушает') : t('Pragma — пауза')) : 'Pragma')
+  const baseTitle = `Pragma v${app.getVersion()} (${BUILD_TAG})`
+  tray.setToolTip(active ? (sessionMgr.snap.listening ? t('Pragma — слушает') : t('Pragma — пауза')) : baseTitle)
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: t('Открыть Pragma'), click: showDashboard },
@@ -727,7 +730,8 @@ function registerIpc(): void {
     asr: asr.status,
     preview: outgoingPreview(),
     resumable: db.lastResumable(),
-    version: app.getVersion()
+    version: app.getVersion(),
+    build: BUILD_TAG
   }))
   handle('km:shortcut:set', (action: ShortcutAction, accel: string) => setShortcut(action, accel))
   handle('km:settings:patch', (p: DeepPartial<Settings>) => {
@@ -1033,7 +1037,7 @@ function registerIpc(): void {
     if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps(loopbackExe)).catch(() => null))?.facts ?? null
     const st = s()
     return buildReport({
-      version: app.getVersion(),
+      version: `${app.getVersion()} (${BUILD_TAG})`,
       electron: process.versions.electron,
       platform: process.platform,
       osRelease: release(),

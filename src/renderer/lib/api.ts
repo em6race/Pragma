@@ -72,6 +72,7 @@ export interface InitialState {
   preview: OutgoingPreview
   resumable: ResumableSession | null
   version: string
+  build?: string
 }
 
 export interface ProviderTestReport {

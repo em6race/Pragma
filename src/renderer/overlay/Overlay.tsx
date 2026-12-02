@@ -37,9 +37,11 @@ export function Overlay() {
   const [init, setInit] = useState<{
     snap: AppSnapshot
     settings: Settings
+    version: string
+    build?: string
   } | null>(null)
   useEffect(() => {
-    void api.state().then((s) => setInit({ snap: s.snapshot, settings: s.settings }))
+    void api.state().then((s) => setInit({ snap: s.snapshot, settings: s.settings, version: s.version, build: s.build }))
   }, [])
   const snap = useSnapshot(init?.snap ?? null)
   const [settings] = useSettingsFeed(init?.settings ?? null)
@@ -93,13 +95,15 @@ export function Overlay() {
     if (q?.questionId) setTab('answer')
   }, [q?.questionId])
 
-  if (!snap || !settings) return null
+  if (!snap || !settings || !init) return null
   const expanded = settings.overlay.expanded
   const live = snap.partial.remote || snap.partial.user
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
   const bullets = bulletLines(a.points?.text ?? '')
   const points = bullets.slice(0, expanded ? 5 : 3)
   const fullAnswer = [say?.text, a.points?.text, deep?.text].filter(Boolean).join('\n\n')
+  const prov = provenance(say ?? a.points)
+  const buildLabel = init.build ? `v${init.version} · ${init.build}` : `v${init.version}`
   const copyAnswer = () => {
     const text = window.getSelection()?.toString().trim() || fullAnswer
     if (!text) return
@@ -260,7 +264,7 @@ export function Overlay() {
       </div>
 
       <footer className="ov-foot">
-        <span className="faint grow">{provenance(say ?? a.points)}</span>
+        <span className="faint grow">{prov || buildLabel}</span>
         {fullAnswer && (
           <button
             className="ov-link"
@@ -272,6 +276,7 @@ export function Overlay() {
           </button>
         )}
         {snap.cost.unknownPriced > 0 && <span className="faint">{t('Цена неизвестна')}</span>}
+        {prov && <span className="faint mono">{init.build ?? `v${init.version}`}</span>}
       </footer>
     </div>
   )

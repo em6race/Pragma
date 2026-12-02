@@ -269,7 +269,7 @@ export function Overlay() {
       <footer className="ov-foot">
         <span className="faint grow">
           {say?.status === 'streaming' && snap.walkProgress
-            ? `${snap.walkProgress.docName} · L${snap.walkProgress.startLine}–${snap.walkProgress.endLine}/${snap.walkProgress.totalLines}`
+            ? `${snap.walkProgress.docName} · ${snap.walkProgress.blockTitle ? `${snap.walkProgress.blockTitle} ` : ''}(L${snap.walkProgress.startLine}–${snap.walkProgress.endLine}/${snap.walkProgress.totalLines})`
             : prov || buildLabel}
         </span>
         {fullAnswer && (

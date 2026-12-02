@@ -91,16 +91,80 @@ export interface CodeSliceResult {
   startLine: number
   endLine: number
   totalLines: number
+  blockTitle: string
+  blockIndex: number
+  totalBlocks: number
 }
 
-/** Extracts an exact numbered-line slice `[startLine .. startLine + windowLines - 1]` from the active source file for chunked walkthroughs. */
+function detectBlockLabel(raw: string): string | null {
+  const bashCase = /^\s{0,4}([A-Za-z_][A-Za-z0-9_-]*)\)\s*(?:#.*)?$/.exec(raw)
+  if (bashCase && bashCase[1] !== 'esac') return bashCase[1]
+  const bashFn = /^\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*\{/.exec(raw)
+  if (bashFn) return `${bashFn[1]}()`
+  const pyDef = /^(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)/.exec(raw)
+  if (pyDef) return pyDef[1]
+  const pySection = /^#\s*===+\s*(?:\d+\.\s*)?([^=]+?)\s*===*\s*$/.exec(raw)
+  if (pySection) return pySection[1].trim()
+  const jsTsFn = /^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/.exec(raw)
+  if (jsTsFn) return `${jsTsFn[1]}()`
+  const goRsFn = /^(?:pub\s+)?fn\s+([A-Za-z_]\w*)|^func\s+(?:\([^)]+\)\s+)?([A-Za-z_]\w*)/.exec(raw)
+  if (goRsFn) return `${goRsFn[1] ?? goRsFn[2]}()`
+  const cFn = /^(?:static\s+|inline\s+|extern\s+)*(?:void|int|char|long|size_t|double|float|bool)\s*\*?\s*([A-Za-z_]\w*)\s*\([^;]*$/.exec(raw)
+  if (cFn) return `${cFn[1]}()`
+  return null
+}
+
+/** Splits source lines into logical function/phase blocks so stops only happen when a new function starts. */
+export function splitIntoCodeBlocks(nonEmptyNums: number[], byLine: Map<number, string>, fallbackWindow = 90): { startLine: number; endLine: number; label: string; lines: number[] }[] {
+  const blocks: { startLine: number; endLine: number; label: string; lines: number[] }[] = []
+  let curLabel = 'Start / Header'
+  let curLines: number[] = []
+
+  const flush = () => {
+    if (!curLines.length) return
+    blocks.push({ startLine: curLines[0], endLine: curLines[curLines.length - 1], label: curLabel, lines: curLines })
+    curLines = []
+  }
+
+  for (const ln of nonEmptyNums) {
+    const raw = byLine.get(ln) ?? ''
+    const label = detectBlockLabel(raw)
+    if (label && curLines.length > 0) {
+      flush()
+      curLabel = label
+    } else if (label && curLines.length === 0) {
+      curLabel = label
+    }
+    curLines.push(ln)
+    if (!label && curLines.length >= fallbackWindow) {
+      // Only break an unstructured file with no functions at all after fallbackWindow lines.
+      const hasAnyLabelAhead = nonEmptyNums.some((n) => n > ln && detectBlockLabel(byLine.get(n) ?? '') !== null)
+      if (!hasAnyLabelAhead) {
+        flush()
+        curLabel = `L${ln + 1}+`
+      }
+    }
+  }
+  flush()
+
+  // Merge tiny trailing catch-all (`*) ;; esac`, <= 6 lines) into the preceding block so the last function ends cleanly at EOF.
+  if (blocks.length >= 2 && blocks[blocks.length - 1].lines.length <= 6 && /^\s*\*\)/.test(byLine.get(blocks[blocks.length - 1].startLine) ?? '')) {
+    const tail = blocks.pop()!
+    const prev = blocks[blocks.length - 1]
+    prev.lines.push(...tail.lines)
+    prev.endLine = tail.endLine
+  }
+  return blocks
+}
+
+/** Extracts an entire logical function/block starting at or after `startLine` for function-boundary walkthroughs. */
 export function extractCodeSlice(
   index: Bm25Index,
   allChunks: Chunk[],
   query: string,
   contextHint = '',
   startLine = 1,
-  windowLines = 45,
+  windowLines = 90,
   preferredDocId?: string
 ): CodeSliceResult | null {
   const codeChunks = allChunks.filter((c) => c.kind === 'code')
@@ -134,29 +198,31 @@ export function extractCodeSlice(
   const nonEmptyNums = [...byLine.keys()].filter((ln) => (byLine.get(ln) ?? '').trim() !== '').sort((a, b) => a - b)
   if (!nonEmptyNums.length) return null
   const totalLines = nonEmptyNums[nonEmptyNums.length - 1]
-  const remaining = nonEmptyNums.filter((ln) => ln >= startLine)
-  if (!remaining.length) return null
-  const picked = remaining.slice(0, windowLines)
-  const from = picked[0]
-  const to = picked[picked.length - 1]
-  const sliceLines = picked.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
+  const blocks = splitIntoCodeBlocks(nonEmptyNums, byLine, windowLines)
+  const idx = blocks.findIndex((b) => b.endLine >= startLine)
+  if (idx < 0) return null
+  const block = blocks[idx]
+  const sliceLines = block.lines.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
   const docName = docChunks[0].filePath || docChunks[0].docName
   return {
     docId,
     docName,
-    startLine: from,
-    endLine: to,
+    startLine: block.startLine,
+    endLine: block.endLine,
     totalLines,
+    blockTitle: block.label,
+    blockIndex: idx + 1,
+    totalBlocks: blocks.length,
     chunk: {
-      id: `${docId}:walk:${from}-${to}`,
+      id: `${docId}:walk:${block.startLine}-${block.endLine}`,
       documentId: docId,
       docName,
       kind: 'code',
-      section: `${docName} L${from}-${to}`,
+      section: `${docName} · ${block.label} L${block.startLine}-${block.endLine}`,
       text: sliceLines.join('\n'),
       filePath: docChunks[0].filePath,
-      lineStart: from,
-      lineEnd: to
+      lineStart: block.startLine,
+      lineEnd: block.endLine
     }
   }
 }

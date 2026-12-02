@@ -343,6 +343,9 @@ export interface CodeWalkProgress {
   startLine: number
   endLine: number
   totalLines: number
+  blockTitle?: string
+  blockIndex?: number
+  totalBlocks?: number
 }
 
 export interface AppSnapshot {

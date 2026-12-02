@@ -745,14 +745,22 @@ export class SessionManager {
     const wholeCode = isWholeCodeRequest(q.text) || walkCont || Boolean(explicitWalk)
     const contextHint = [resolvedScreen?.ocrText ?? '', ...recentTranscript.slice(-4).map((t) => t.text)].join(' ').trim()
     let knowledge: Chunk[] = []
-    let codeWalk: { docName: string; startLine: number; endLine: number; totalLines: number } | null = null
+    let codeWalk: { docName: string; startLine: number; endLine: number; totalLines: number; blockTitle?: string; blockIndex?: number; totalBlocks?: number } | null = null
     if (wholeCode && this.index) {
       const startAt = explicitWalk?.startLine ?? (walkCont ? this.snap.walkProgress!.endLine + 1 : 1)
       const docId = explicitWalk?.docId ?? (walkCont ? this.snap.walkProgress!.docId : undefined)
-      const slice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 45, docId)
+      const slice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 90, docId)
       if (slice) {
         knowledge = [slice.chunk]
-        codeWalk = { docName: slice.docName, startLine: slice.startLine, endLine: slice.endLine, totalLines: slice.totalLines }
+        codeWalk = {
+          docName: slice.docName,
+          startLine: slice.startLine,
+          endLine: slice.endLine,
+          totalLines: slice.totalLines,
+          blockTitle: slice.blockTitle,
+          blockIndex: slice.blockIndex,
+          totalBlocks: slice.totalBlocks
+        }
         if (kind === 'say') {
           this.snap.walkProgress = { docId: slice.docId, ...codeWalk }
           this.d.emit()
@@ -899,13 +907,21 @@ export class SessionManager {
           return
         }
 
-        // Auto-continue next sequential slice on background for whole-code walkthroughs without manual clicks.
+        // Auto-continue next logical function/block on background for whole-code walkthroughs without manual clicks.
         if (kind === 'say' && codeWalk && codeWalk.endLine < codeWalk.totalLines && this.index && !ctrl.signal.aborted && this.board.isActive(q.questionId, q.revision)) {
-          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 45, this.snap.walkProgress?.docId)
+          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 90, this.snap.walkProgress?.docId)
           if (nextSlice) {
             prefixText = combined.trimEnd() + '\n\n---\n\n'
             publish({ ...ev, text: prefixText, status: 'streaming' })
-            codeWalk = { docName: nextSlice.docName, startLine: nextSlice.startLine, endLine: nextSlice.endLine, totalLines: nextSlice.totalLines }
+            codeWalk = {
+              docName: nextSlice.docName,
+              startLine: nextSlice.startLine,
+              endLine: nextSlice.endLine,
+              totalLines: nextSlice.totalLines,
+              blockTitle: nextSlice.blockTitle,
+              blockIndex: nextSlice.blockIndex,
+              totalBlocks: nextSlice.totalBlocks
+            }
             this.snap.walkProgress = { docId: nextSlice.docId, ...codeWalk }
             this.d.emit()
             prompt = buildSlicePrompt([nextSlice.chunk], codeWalk, false)

@@ -745,19 +745,24 @@ describe('Security & ScreenAwareDefense hardening', () => {
         documentId: 'doc-sh',
         docName: 'strazca.sh',
         kind: 'code',
-        section: 'strazca.sh L1-6',
+        section: 'strazca.sh L1-10',
         filePath: 'Zadanie2/strazca.sh',
         lineStart: 1,
-        lineEnd: 6,
-        text: '1: #!/bin/bash\n2: set -uo pipefail\n3: export LC_ALL=C\n4: faza="${1:-}"\n5: case "$faza" in\n6: normalizuj)'
+        lineEnd: 10,
+        text: '1: #!/bin/bash\n2: set -uo pipefail\n3: export LC_ALL=C\n4: faza="${1:-}"\n5: case "$faza" in\n6:   normalizuj)\n7:     log="${2:-}"\n8:     awk \'{ print $0 }\'\n9:     ;;\n10:   metriky)\n11:     echo "ok"\n12:     ;;\n13: esac'
       }
     ]
-    const slice = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'Prečitaj mi svoj kod', '', 1, 3)
-    expect(slice?.startLine).toBe(1)
-    expect(slice?.endLine).toBe(3)
-    expect(slice?.totalLines).toBe(6)
-    const sliceNext = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'далі', '', 4, 3, slice?.docId)
-    expect(sliceNext?.startLine).toBe(4)
-    expect(sliceNext?.endLine).toBe(6)
+    const b1 = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'Prečitaj mi svoj kod', '', 1, 90)
+    expect(b1?.blockTitle).toBe('Start / Header')
+    expect(b1?.startLine).toBe(1)
+    expect(b1?.endLine).toBe(5)
+    const b2 = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'далі', '', (b1?.endLine ?? 0) + 1, 90, b1?.docId)
+    expect(b2?.blockTitle).toBe('normalizuj')
+    expect(b2?.startLine).toBe(6)
+    expect(b2?.endLine).toBe(9)
+    const b3 = extractCodeSlice(new Bm25Index(codeChunks), codeChunks, 'далі', '', (b2?.endLine ?? 0) + 1, 90, b1?.docId)
+    expect(b3?.blockTitle).toBe('metriky')
+    expect(b3?.startLine).toBe(10)
+    expect(b3?.endLine).toBe(13)
   })
 })

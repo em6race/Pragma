@@ -131,14 +131,15 @@ export function extractCodeSlice(
     }
   }
   if (!byLine.size) return null
-  const allNums = [...byLine.keys()].sort((a, b) => a - b)
-  const totalLines = allNums[allNums.length - 1]
-  const from = Math.max(allNums[0], startLine)
-  if (from > totalLines) return null
-  const to = Math.min(totalLines, from + windowLines - 1)
-  const sliceLines = allNums
-    .filter((ln) => ln >= from && ln <= to)
-    .map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
+  const nonEmptyNums = [...byLine.keys()].filter((ln) => (byLine.get(ln) ?? '').trim() !== '').sort((a, b) => a - b)
+  if (!nonEmptyNums.length) return null
+  const totalLines = nonEmptyNums[nonEmptyNums.length - 1]
+  const remaining = nonEmptyNums.filter((ln) => ln >= startLine)
+  if (!remaining.length) return null
+  const picked = remaining.slice(0, windowLines)
+  const from = picked[0]
+  const to = picked[picked.length - 1]
+  const sliceLines = picked.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`)
   const docName = docChunks[0].filePath || docChunks[0].docName
   return {
     docId,

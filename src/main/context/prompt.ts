@@ -182,11 +182,11 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
               p.codeWalk
                 ? `#### ${p.codeWalk.docName} (рядки ${p.codeWalk.startLine}–${p.codeWalk.endLine} / ${p.codeWalk.totalLines})`
                 : '#### <Block name> (<file>, рядки <start>–<end>)',
-              '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this part does.',
+              '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what these lines do.',
               `- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`,
               '- **🔍 Кожен рядок:**',
-              `One bullet per EVERY non-empty line in ascending order (${p.codeWalk ? `L${p.codeWalk.startLine}..L${p.codeWalk.endLine}` : 'L<start>..L<end>'}). NEVER collapse multiple distinct statements into ranges like [31-43] or [47-63]. Format every line as:`,
-              `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротко українською)`
+              `One bullet per EVERY line provided in <project_code> (${p.codeWalk ? `L${p.codeWalk.startLine}..L${p.codeWalk.endLine}` : 'L<start>..L<end>'}). NEVER skip lines, NEVER invent blank-line entries, NEVER collapse multiple lines into a range like [31-43]. Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
+              `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
             ].join('\n')
           : isWalk && p.kind === 'points'
             ? `Write 3–5 likely mentor follow-up questions about these lines (` +

@@ -13,6 +13,7 @@ body {
   overflow: hidden;
   background: color-mix(in srgb, var(--surface) calc(var(--bg-alpha, 0.94) * 100%), transparent);
   user-select: none;
+  cursor: default;
 }
 
 .ov-head {
@@ -47,7 +48,7 @@ body {
   border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
+  cursor: default;
   font-size: 14px;
   line-height: 1;
 }
@@ -69,7 +70,7 @@ body {
   color: var(--muted);
   padding: 6px 10px;
   font-size: 12.5px;
-  cursor: pointer;
+  cursor: default;
   border-bottom: 2px solid transparent;
 }
 .ov-tabs button.on {
@@ -86,6 +87,7 @@ body {
 }
 .ov-body * {
   user-select: text;
+  cursor: default;
 }
 .ov-body button {
   user-select: none;
@@ -202,7 +204,7 @@ body {
   padding: 2px 0;
   margin-right: 12px;
   color: var(--accent);
-  cursor: pointer;
+  cursor: default;
   font-size: 0.9em;
 }
 

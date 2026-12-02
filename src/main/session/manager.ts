@@ -768,32 +768,35 @@ export class SessionManager {
         this.d.emit()
       }
     }
-    const prompt = buildPrompt({
-      question: q.text,
-      kind,
-      profile,
-      answerLang: s.answerLang,
-      speechLang: s.asr.language,
-      uiLang: s.uiLang,
-      bilingualUaHint: s.bilingualUaHint,
-      transcript: recentTranscript,
-      earlierQuestions: (this.coord?.questions ?? [])
-        .filter((h) => h.questionId !== q.questionId)
-        .slice(-8)
-        .map((h) => h.text),
-      knowledge,
-      wholeCode,
-      codeWalk,
-      screen: resolvedScreen
-        ? {
-            task: resolvedScreen.task,
-            withCode: resolvedScreen.withCode,
-            codeLang: resolvedScreen.codeLang,
-            ocrText: resolvedScreen.ocrText ?? undefined,
-            image: resolvedScreen.image ?? undefined
-          }
-        : undefined
-    })
+    const buildSlicePrompt = (sliceKnowledge: Chunk[], walkMeta: typeof codeWalk, withScreen: boolean) =>
+      buildPrompt({
+        question: q.text,
+        kind,
+        profile,
+        answerLang: s.answerLang,
+        speechLang: s.asr.language,
+        uiLang: s.uiLang,
+        bilingualUaHint: s.bilingualUaHint,
+        transcript: recentTranscript,
+        earlierQuestions: (this.coord?.questions ?? [])
+          .filter((h) => h.questionId !== q.questionId)
+          .slice(-8)
+          .map((h) => h.text),
+        knowledge: sliceKnowledge,
+        wholeCode,
+        codeWalk: walkMeta,
+        screen:
+          withScreen && resolvedScreen
+            ? {
+                task: resolvedScreen.task,
+                withCode: resolvedScreen.withCode,
+                codeLang: resolvedScreen.codeLang,
+                ocrText: resolvedScreen.ocrText ?? undefined,
+                image: resolvedScreen.image ?? undefined
+              }
+            : undefined
+      })
+    let prompt = buildSlicePrompt(knowledge, codeWalk, true)
     base.promptPreset = prompt.preset
 
     const nowMs = this.d.now()
@@ -810,22 +813,30 @@ export class SessionManager {
       }
     }
     let switches = 0
+    let prefixText = ''
+    let totalFirstTokenMs: number | null = null
+    let totalLatencyMs = 0
+    let totalCostUsd: number | null = null
     while (true) {
       tried.add(`${target.cfg.id}/${target.model}`)
       const gate = this.d.budget.canStart(target.isLocal)
       if (!gate.ok) {
         const money = gate.reason !== 'rate' && gate.reason !== 'concurrency'
         if (money) this.snap.budgetBlocked = gate.reason
-        this.finish(
-          {
-            ...base,
-            provider: target.cfg.id,
-            model: target.model,
-            status: 'blocked',
-            error: appError(money ? 'budget_blocked' : 'rate_limit', money ? gate.reason : t('Лимит запросов приложения — подождите или увеличьте лимит'))
-          },
-          publish
-        )
+        if (prefixText.trim()) {
+          this.finish({ ...base, provider: target.cfg.id, model: target.model, text: prefixText.trimEnd(), status: 'done', firstTokenMs: totalFirstTokenMs, latencyMs: totalLatencyMs, usageCostUsd: totalCostUsd }, publish)
+        } else {
+          this.finish(
+            {
+              ...base,
+              provider: target.cfg.id,
+              model: target.model,
+              status: 'blocked',
+              error: appError(money ? 'budget_blocked' : 'rate_limit', money ? gate.reason : t('Лимит запросов приложения — подождите или увеличьте лимит'))
+            },
+            publish
+          )
+        }
         onFirstToken?.()
         return
       }
@@ -841,8 +852,9 @@ export class SessionManager {
       const stuckAt = this.d.now() + (target.isLocal ? STUCK_LOCAL_MS : STUCK_MS)
       this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, stuckAt, release: () => void release(null) })
       this.syncHeld()
-      let text = ''
-      let ev: AnswerEvent = { ...base, provider: target.cfg.id, model: target.model }
+      let rawText = ''
+      let text = prefixText
+      let ev: AnswerEvent = { ...base, provider: target.cfg.id, model: target.model, text, firstTokenMs: totalFirstTokenMs }
       publish(ev)
       try {
         const res = await runStream(
@@ -851,12 +863,14 @@ export class SessionManager {
           ctrl.signal,
           {
             onFirstToken: (ms) => {
-              ev = { ...ev, firstTokenMs: ms }
+              if (totalFirstTokenMs == null) totalFirstTokenMs = ms
+              ev = { ...ev, firstTokenMs: totalFirstTokenMs }
               onFirstToken?.(resolvedScreen)
               onFirstToken = undefined
             },
             onText: (delta) => {
-              text += delta
+              rawText += delta
+              text = prefixText + rawText
               ev = { ...ev, text }
               publish(ev)
             }
@@ -864,10 +878,19 @@ export class SessionManager {
           { timeoutMs: target.cfg.timeoutMs }
         )
         const cost = release(res.usage)
-        ev = { ...ev, text: res.text, status: 'done', latencyMs: res.latencyMs, firstTokenMs: res.firstTokenMs, usage: res.usage, usageCostUsd: cost }
+        if (cost != null) totalCostUsd = (totalCostUsd ?? 0) + cost
+        totalLatencyMs += res.latencyMs
+        if (totalFirstTokenMs == null) totalFirstTokenMs = res.firstTokenMs
+        const combined = prefixText + res.text
+        ev = { ...ev, text: combined, status: 'done', latencyMs: totalLatencyMs, firstTokenMs: totalFirstTokenMs, usage: res.usage, usageCostUsd: totalCostUsd }
         this.d.db.addUsage(this.d.newId(), this.persist ? q.sessionId : null, target.cfg.id, target.model, res.usage.inputTokens, res.usage.outputTokens, cost)
         this.d.outcome?.(target.cfg.id, target.model, !!res.text.trim())
         if (!res.text.trim()) {
+          if (prefixText.trim()) {
+            this.finish({ ...ev, text: prefixText.trimEnd(), status: 'done' }, publish)
+            if (kind === 'say') this.coord?.markAnswered(q.questionId, q.revision)
+            return
+          }
           // It has been paid for, but a silent «done» with nothing to read looks like a hang.
           const error = { ...appError('unknown', t('лимит мог уйти на размышления — повторите или выберите другую модель')), message: t('Модель вернула пустой ответ') }
           this.d.log('answer_empty', { provider: target.cfg.id, model: target.model, kind, usage: res.usage })
@@ -875,6 +898,22 @@ export class SessionManager {
           onFirstToken?.()
           return
         }
+
+        // Auto-continue next sequential slice on background for whole-code walkthroughs without manual clicks.
+        if (kind === 'say' && codeWalk && codeWalk.endLine < codeWalk.totalLines && this.index && !ctrl.signal.aborted && this.board.isActive(q.questionId, q.revision)) {
+          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 45, this.snap.walkProgress?.docId)
+          if (nextSlice) {
+            prefixText = combined.trimEnd() + '\n\n---\n\n'
+            publish({ ...ev, text: prefixText, status: 'streaming' })
+            codeWalk = { docName: nextSlice.docName, startLine: nextSlice.startLine, endLine: nextSlice.endLine, totalLines: nextSlice.totalLines }
+            this.snap.walkProgress = { docId: nextSlice.docId, ...codeWalk }
+            this.d.emit()
+            prompt = buildSlicePrompt([nextSlice.chunk], codeWalk, false)
+            switches = 0
+            continue
+          }
+        }
+
         this.finish(ev, publish)
         this.d.logQa?.({
           at: new Date(this.d.now()).toISOString(),
@@ -889,10 +928,10 @@ export class SessionManager {
           knowledgeDocs: knowledge.map((k) => `${k.docName}${k.section ? ':' + k.section : ''}`),
           provider: target.cfg.label,
           model: target.model,
-          firstTokenMs: res.firstTokenMs,
-          latencyMs: res.latencyMs,
+          firstTokenMs: totalFirstTokenMs,
+          latencyMs: totalLatencyMs,
           status: 'done',
-          text: res.text
+          text: combined
         })
         if (kind === 'say' || kind === 'screen') this.coord?.markAnswered(q.questionId, q.revision)
         return
@@ -904,7 +943,7 @@ export class SessionManager {
           return
         }
         const candidate =
-          switches < 3 && !text && ['timeout', 'server', 'rate_limit', 'quota', 'network'].includes(err.code)
+          switches < 3 && !rawText && ['timeout', 'server', 'rate_limit', 'quota', 'network'].includes(err.code)
             ? this.d.fallback(role, target.cfg.id, tried)
             : null
         if (err.code === 'quota' || err.code === 'rate_limit') {

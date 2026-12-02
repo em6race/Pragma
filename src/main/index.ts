@@ -15,7 +15,7 @@ import {
   Tray
 } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { cpus, homedir, release, totalmem, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { PrivacyPane } from '@shared/media'
@@ -1081,6 +1081,18 @@ app.whenReady().then(() => {
     now: Date.now,
     emit,
     log,
+    logQa: (entry) => {
+      if (!s().history) return
+      try {
+        const qaPath = join(dataDir, 'qa-history.jsonl')
+        if (existsSync(qaPath) && statSync(qaPath).size > 5 * 1024 * 1024) {
+          renameSync(qaPath, join(dataDir, 'qa-history.prev.jsonl'))
+        }
+        appendFileSync(qaPath, redact(JSON.stringify(entry)) + '\n', 'utf8')
+      } catch {
+        // Ignore disk logging failures during live defense
+      }
+    },
     settleSpeech: (sources) => settler.settle(sources),
     captureAutoScreen: () => captureAutoScreenContext(screenCtx()),
     outcome: (providerId, model, ok) => {

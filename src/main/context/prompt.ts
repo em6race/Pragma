@@ -1,4 +1,4 @@
-import type { AnswerKind, ChatImage, ChatMessage, Lang, Profile, ScreenTask, TranscriptSegment } from '@shared/types'
+import type { AnswerKind, ChatImage, ChatMessage, Lang, Profile, ScreenTask, TranscriptSegment, UiLang } from '@shared/types'
 import type { Chunk } from './retrieval'
 
 export const PROMPT_VERSION = 'km-2026-10-28.1'
@@ -8,6 +8,7 @@ export interface PromptInput {
   kind: AnswerKind
   profile: Profile
   answerLang: 'auto' | Lang
+  uiLang?: UiLang
   bilingualUaHint?: boolean
   transcript: TranscriptSegment[]
   earlierQuestions: string[]
@@ -98,9 +99,21 @@ function fence(s: string): string {
     .replace(/<\s*\/?\s*(cv|job|project_code|lectures|notes|transcript|screen|earlier_questions|question|system)\b[^>]*>/gi, '')
 }
 
+function resolveAutoLang(p: PromptInput): Lang {
+  const q = p.question.trim()
+  const isSyntheticScreen = /^\[(Экран|Екран|Screen|Obrazovka|屏幕)\]/i.test(q)
+  if (isSyntheticScreen || p.kind === 'screen') {
+    const recentRemote = [...p.transcript].reverse().find((s) => s.source === 'remote')?.text ?? p.transcript.at(-1)?.text ?? ''
+    if (recentRemote.trim()) return detectLang(recentRemote)
+    if (p.earlierQuestions.length) return detectLang(p.earlierQuestions[p.earlierQuestions.length - 1])
+    if (p.uiLang === 'uk' || p.uiLang === 'ru' || p.uiLang === 'en') return p.uiLang
+  }
+  return detectLang(q)
+}
+
 export function buildPrompt(p: PromptInput): BuiltPrompt {
   const budget = BUDGETS[p.kind]
-  const lang: Lang = p.answerLang === 'auto' ? detectLang(p.question) : p.answerLang
+  const lang: Lang = p.answerLang === 'auto' ? resolveAutoLang(p) : p.answerLang
   const isDefense = DEFENSE_PRESETS.has(p.profile.preset)
   const missingMarker = (isDefense ? NOT_IN_MATERIALS : NOT_IN_CV)[lang]
   const useUaHint = Boolean((p.bilingualUaHint ?? p.profile.bilingualUa) && lang !== 'uk')

@@ -51,6 +51,8 @@ export interface SessionDeps {
   settleSpeech?(sources: Source[]): SpeechWait
   /** Optional screen + OCR context hook when screenAwareDefense is enabled. */
   captureAutoScreen?(): Promise<{ image: ChatImage | null; ocrText: string | null } | null>
+  /** Appends structured Q&A diagnostics for post-session prompt quality review. */
+  logQa?(entry: Record<string, unknown>): void
 }
 
 interface Inflight {
@@ -710,6 +712,7 @@ export class SessionManager {
       kind,
       profile,
       answerLang: s.answerLang,
+      uiLang: s.uiLang,
       bilingualUaHint: s.bilingualUaHint,
       transcript: this.finals.filter((f) => f.endMs >= windowStart && f.endMs <= q.endMs + 1000),
       earlierQuestions: (this.coord?.questions ?? [])
@@ -809,6 +812,24 @@ export class SessionManager {
           return
         }
         this.finish(ev, publish)
+        this.d.logQa?.({
+          at: new Date(this.d.now()).toISOString(),
+          sessionId: q.sessionId,
+          profile: profile.name,
+          preset: profile.preset,
+          questionId: q.questionId,
+          question: q.text,
+          trigger: q.trigger,
+          kind,
+          hasScreen: !!(resolvedScreen?.image || resolvedScreen?.ocrText),
+          knowledgeDocs: knowledge.map((k) => `${k.docName}${k.section ? ':' + k.section : ''}`),
+          provider: target.cfg.label,
+          model: target.model,
+          firstTokenMs: res.firstTokenMs,
+          latencyMs: res.latencyMs,
+          status: 'done',
+          text: res.text
+        })
         if (kind === 'say' || kind === 'screen') this.coord?.markAnswered(q.questionId, q.revision)
         return
       } catch (e) {
@@ -844,6 +865,22 @@ export class SessionManager {
           continue
         }
         this.finish({ ...ev, text, status: 'error', error: err }, publish)
+        this.d.logQa?.({
+          at: new Date(this.d.now()).toISOString(),
+          sessionId: q.sessionId,
+          profile: profile.name,
+          preset: profile.preset,
+          questionId: q.questionId,
+          question: q.text,
+          trigger: q.trigger,
+          kind,
+          hasScreen: !!(resolvedScreen?.image || resolvedScreen?.ocrText),
+          provider: target.cfg.label,
+          model: target.model,
+          status: 'error',
+          error: err.message + (err.detail ? ` — ${err.detail}` : ''),
+          text
+        })
         onFirstToken?.()
         return
       } finally {

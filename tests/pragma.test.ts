@@ -654,4 +654,33 @@ describe('Security & ScreenAwareDefense hardening', () => {
       }
     }
   })
+
+  it('uses Ukrainian or transcript language for screen captures instead of falling back to English', () => {
+    const profile: Profile = { id: 'p1', name: 'OS', preset: 'os_lab', style: 'natural', notes: '' }
+    const ukScreen = buildPrompt({
+      question: '[Screen] Review code',
+      kind: 'screen',
+      profile,
+      answerLang: 'auto',
+      uiLang: 'uk',
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: [],
+      screen: { task: 'review', withCode: true, codeLang: 'Bash' }
+    })
+    expect(ukScreen.messages[0].content).toContain('Answer in Ukrainian.')
+
+    const skScreen = buildPrompt({
+      question: '[Экран] Разбери код',
+      kind: 'screen',
+      profile,
+      answerLang: 'auto',
+      uiLang: 'uk',
+      transcript: [{ sessionId: 's1', segmentId: 'seg1', source: 'remote', startMs: 0, endMs: 1000, text: 'Prečo tu používate pipe?', isFinal: true, lang: 'sk' }],
+      earlierQuestions: [],
+      knowledge: [],
+      screen: { task: 'review', withCode: true, codeLang: 'C' }
+    })
+    expect(skScreen.messages[0].content).toContain('Answer in Slovak.')
+  })
 })

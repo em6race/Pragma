@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pricing: {},
   roles: {},
   activeProfileId: 'default',
-  consent: { mic: false, system: false, screen: true, cloud: false, history: false, participants: false, acceptedAt: null },
+  consent: { mic: false, system: false, screen: true, cloud: false, history: true, participants: false, acceptedAt: null },
   window: { minimizeToTray: true, hideTrayIcon: false, protectFromCapture: true, panicQuits: false },
   telegram: { enabled: true, chatId: '' }
 }

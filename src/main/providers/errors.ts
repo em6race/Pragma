@@ -30,9 +30,10 @@ export function appError(code: ErrorCode, detail?: string, status?: number): App
 
 export function fromHttp(status: number, body: string, headers?: Headers | null): ProviderError {
   const lower = body.toLowerCase()
+  const isBillingQuota = /insufficient_quota|credit balance|billing/.test(lower)
   let code: ErrorCode
   if (status === 401 || status === 403 || (status === 400 && rejectsGoogleKey(body))) code = 'auth'
-  else if (status === 402 || /insufficient_quota|credit balance|billing|quota exceeded/.test(lower)) code = 'quota'
+  else if (status === 402 || isBillingQuota || (status !== 429 && /quota exceeded/.test(lower))) code = 'quota'
   else if (status === 429) code = 'rate_limit'
   else if (status === 404) code = 'not_found'
   else if (status === 408) code = 'timeout'
@@ -40,7 +41,11 @@ export function fromHttp(status: number, body: string, headers?: Headers | null)
   else if (status >= 400) code = 'bad_request'
   else code = 'unknown'
   const err = appError(code, extractMessage(body), status)
-  const ra = retryAfterMs(headers?.get('retry-after') ?? null)
+  let ra = retryAfterMs(headers?.get('retry-after') ?? null)
+  if (ra === null && status === 429) {
+    const m = /retry in\s+(\d+(?:\.\d+)?)\s*s/i.exec(body)
+    if (m) ra = Math.ceil(Number(m[1]) * 1000)
+  }
   return new ProviderError(ra === null ? err : { ...err, retryAfterMs: ra })
 }
 

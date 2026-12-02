@@ -1,7 +1,7 @@
 import type { ModelInfo, ModelRole } from './types'
 
 export const FAST_MODELS: Record<string, string[]> = {
-  gemini: ['gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+  gemini: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-2.0-flash'],
   openrouter: [
     'google/gemini-2.5-flash',
     'google/gemini-2.0-flash-exp:free',
@@ -17,7 +17,7 @@ export const FAST_MODELS: Record<string, string[]> = {
 }
 
 export const DEEP_MODELS: Record<string, string[]> = {
-  gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-pro', 'gemini-2.0-flash'],
   openrouter: ['anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'openai/gpt-4.1'],
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o'],
   anthropic: ['claude-sonnet-4-5', 'claude-3-5-haiku-latest'],

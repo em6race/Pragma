@@ -666,6 +666,12 @@ describe('Security & ScreenAwareDefense hardening', () => {
         await new Promise((r) => setTimeout(r, 10))
       }
       expect(primaryCalls).toEqual(['paid-model'])
+
+      const rpmErr = fromHttp(429, 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 15. Please retry in 24.2s')
+      expect(rpmErr.appError.code).toBe('rate_limit')
+      expect(rpmErr.appError.retryAfterMs).toBe(24200)
+      expect(pickBestModel('gemini', 'quick_answer', [])).toBe('gemini-flash-lite-latest')
+      expect(pickBestModel('gemini', 'deep_answer', [])).toBe('gemini-3.5-flash-lite')
     } finally {
       try {
         rmSync(dir, { recursive: true, force: true })

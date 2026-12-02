@@ -1,4 +1,5 @@
 import { t } from '@shared/i18n'
+import { FAST_MODELS, pickBestModel } from '@shared/models'
 import type { ModelInfo, ModelRole, ProviderConfig, Settings } from '@shared/types'
 import { isLoopbackUrl, type NetGuard } from '../net/guard'
 import type { SecretStore } from '../storage/secrets'
@@ -95,16 +96,44 @@ export class ProviderRegistry {
     return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
   }
 
-  /** I use only providers the user explicitly marked as allowed fallbacks (FR-P05). */
-  fallback(role: ModelRole, exclude: string, settings: Settings): ResolvedTarget | null {
+  /**
+   * Resolves a fast replacement when a provider or model hits quota/rate-limit/errors:
+   * 1) configured roles on other fallback-enabled providers,
+   * 2) best fast model on any other fallback-enabled provider,
+   * 3) an alternative fast/free model on the same provider.
+   */
+  fallback(role: ModelRole, exclude: string, settings: Settings, excludeModels?: Set<string>): ResolvedTarget | null {
+    const skipped = (providerId: string, model: string) => !!excludeModels?.has(`${providerId}/${model}`)
     for (const r of [role, 'quick_answer', 'deep_answer'] as ModelRole[]) {
       const t = settings.roles[r]
-      if (!t || t.providerId === exclude) continue
+      if (!t || t.providerId === exclude || skipped(t.providerId, t.model)) continue
       const cfg = this.get(t.providerId)
       if (cfg?.allowFallback) {
         const adapter = this.adapter(cfg.id)
         if (adapter) return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
       }
+    }
+    for (const cfg of this.list()) {
+      if (cfg.id === exclude || !cfg.allowFallback) continue
+      const adapter = this.adapter(cfg.id)
+      if (!adapter) continue
+      const cached = this.modelCache.get(cfg.id)?.models ?? []
+      const pool = cached.filter((m) => !skipped(cfg.id, m.id))
+      const model = pickBestModel(cfg.preset, role === 'vision' ? 'vision' : 'quick_answer', pool)
+      if (model && !skipped(cfg.id, model)) {
+        return { cfg, model, adapter, isLocal: isLocalTarget(cfg.baseUrl, model) }
+      }
+    }
+    const same = this.get(exclude)
+    const sameAdapter = same && this.adapter(same.id)
+    if (same && sameAdapter) {
+      const cached = this.modelCache.get(same.id)?.models ?? []
+      const candidates = [
+        ...(FAST_MODELS[same.preset] ?? []),
+        ...cached.filter((m) => role !== 'vision' || m.vision !== false).map((m) => m.id)
+      ]
+      const nextModel = candidates.find((m) => m && !skipped(same.id, m))
+      if (nextModel) return { cfg: same, model: nextModel, adapter: sameAdapter, isLocal: isLocalTarget(same.baseUrl, nextModel) }
     }
     return null
   }

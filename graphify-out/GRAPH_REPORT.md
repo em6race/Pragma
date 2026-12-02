@@ -1,17 +1,17 @@
 # Graph Report - pragma  (2026-12-02)
 
 ## Corpus Check
-- 137 files · ~123,944 words
+- 138 files · ~125,385 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: (none) 3, .nsh 2, .plist 1)
 
 ## Summary
-- 1653 nodes · 4280 edges · 87 communities (74 shown, 13 thin omitted)
+- 1661 nodes · 4306 edges · 84 communities (76 shown, 8 thin omitted)
 - Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 194 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `153a7098`
+- Built from commit: `a3eca8d6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -44,8 +44,8 @@
 - makePdf
 - check
 - with
-- mac-media.test.ts
-- .request
+- SettingsPage.tsx
+- extract.ts
 - with
 - asr-manager.test.ts
 - runner.ts
@@ -66,11 +66,11 @@
 - png.ts
 - bitmapFontPdf
 - api.ts
-- session/manager.ts
+- coordinator.test.ts
 - whisper-spawn.test.ts
 - stream
-- QuestionEvent
-- Onboarding.tsx
+- coordinator.ts
+- probeLevel
 - Picker.tsx
 - scripts
 - core.test.ts
@@ -79,14 +79,14 @@
 - importers.ts
 - nsis
 - capture.ts
-- shared/loopback.ts
+- RemotePolicy
 - i18n/index.ts
-- gemini.test.ts
+- providers.test.ts
 - silero.ts
-- .answerNow
+- extendInfo
 - Vad
-- BudgetManager
-- electron
+- directories
+- permissions.ts
 - electron.vite.config.ts
 - electronFuses
 - win
@@ -95,17 +95,14 @@
 - build.d.ts
 - Child
 - WhisperSidecar
-- Bridge
-- build-loopback.cjs
+- dmg
 - scanProjectDir
-- SystemAudioMessage
 - after-pack.cjs
-- qaData.ts
-- deps
+- installer.test.ts
 - ImportChild
 
 ## God Nodes (most connected - your core abstractions)
-1. `t()` - 157 edges
+1. `t()` - 158 edges
 2. `SessionManager` - 62 edges
 3. `registerIpc()` - 50 edges
 4. `vitest` - 42 edges
@@ -123,107 +120,107 @@
   tests/whisper-spawn.test.ts → src/main/asr/manager.ts
 - `importDoc()` --indirect_call--> `extract()`  [INFERRED]
   tests/helpers/import.ts → src/main/context/extract.ts
+- `stream()` --calls--> `fromHttp()`  [EXTRACTED]
+  tests/pragma.test.ts → src/main/providers/errors.ts
 - `adapter()` --calls--> `createAdapter()`  [EXTRACTED]
   tests/providers.test.ts → src/main/providers/factory.ts
-- `ask()` --calls--> `runStream()`  [EXTRACTED]
-  tests/gemini.test.ts → src/main/providers/runner.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (87 total, 13 thin omitted)
+## Communities (84 total, 8 thin omitted)
 
 ### Community 0 - "manager.test.ts"
-Cohesion: 0.14
-Nodes (13): ChatRequest, cutShort(), FakeAdapter, heard(), live(), presses(), quiet(), setup() (+5 more)
+Cohesion: 0.06
+Nodes (28): fallbackNotifier(), Sessions, BudgetDecision, BudgetDeps, BudgetManager, dayKey(), UI_LANGS, DEVICE_LOST_NOTICE (+20 more)
 
 ### Community 1 - "Pragma"
 Cohesion: 0.18
 Nodes (10): Pragma, Встановлення, Гарячі клавіші (за замовчуванням), Крок 1. Додайте API-ключ або локальну модель, Крок 2. Налаштуйте предмет (Профіль), Крок 3. Завантажте локальне розпізнавання мовлення, Крок 4 (за бажанням). Підключіть Telegram-пульт, Локальна розробка та збірка (+2 more)
 
 ### Community 2 - "importers.ts"
-Cohesion: 0.11
-Nodes (20): docxText(), extract(), ExtractFailure, ExtractJob, ExtractResult, OLE, pdfPages(), reasonOf() (+12 more)
+Cohesion: 0.16
+Nodes (13): ExtractFailure, ExtractResult, extractInProcess(), memoryMb(), extractIsolated(), IsolateOptions, live, REASONS (+5 more)
 
 ### Community 3 - "t"
-Cohesion: 0.10
-Nodes (38): StepAudio(), StepConsent(), StepLang(), ProfilePage(), reindexDir(), AsrLangOptions(), AudioTab(), DeviceSettings() (+30 more)
+Cohesion: 0.09
+Nodes (31): Live(), Prov(), Onboarding(), StepAsr(), StepAudio(), StepConsent(), StepLang(), StepModel() (+23 more)
 
 ### Community 4 - "main/index.ts"
-Cohesion: 0.09
-Nodes (50): afterStart(), applyProtection(), applySettings(), applyWindowProtection(), asrConfig(), beginRegion(), broadcast(), captureAndAnswerWithScreen() (+42 more)
+Cohesion: 0.10
+Nodes (47): afterStart(), applyProtection(), applySettings(), applyWindowProtection(), asrConfig(), beginRegion(), broadcast(), dataDir (+39 more)
 
 ### Community 5 - "bridge.ts"
 Cohesion: 0.09
 Nodes (22): BTN_ANSWER, BTN_MODEL, BTN_PAUSE, BTN_PROFILE, BTN_RESUME, BTN_SCREEN, BTN_STATUS, BTN_STOP (+14 more)
 
 ### Community 6 - "audio/loopback.ts"
-Cohesion: 0.18
-Nodes (10): decodeConsole(), exec, LoopbackError, NativeLoopback, OEM_LABELS, oemCodePage(), scrubPaths(), PlaybackDevice (+2 more)
+Cohesion: 0.06
+Nodes (19): { join }, { readFileSync }, build(), { execFileSync }, { join }, { mkdirSync }, decodeConsole(), exec (+11 more)
 
 ### Community 7 - "Overlay.tsx"
-Cohesion: 0.15
-Nodes (18): react, History(), Live(), Prov(), Meter(), blanksBefore(), bold(), codeSpans() (+10 more)
+Cohesion: 0.23
+Nodes (14): blanksBefore(), bold(), bulletLines(), codeSpans(), limit(), Markdown(), MarkdownInline(), Piece (+6 more)
 
 ### Community 8 - "audio.ts"
-Cohesion: 0.09
-Nodes (25): AudioCapture, CancelledError, CaptureOptions, Channel, CUT_LIMIT_MS, CUT_PAUSE_FRAMES, Ended, HANGOVER_FRAMES (+17 more)
+Cohesion: 0.12
+Nodes (19): AudioCapture, CaptureOptions, Channel, CUT_LIMIT_MS, CUT_PAUSE_FRAMES, HANGOVER_FRAMES, OnEnded, OnFrame (+11 more)
 
 ### Community 9 - "types.ts"
-Cohesion: 0.11
-Nodes (18): ActiveQuestion, AnswerStatus, AnswerStyle, AsrInstallResult, AsrPreflightIssue, ComponentState, Consent, ConvState (+10 more)
+Cohesion: 0.09
+Nodes (22): MODIFIER_ALIASES, SHORTCUT_LABEL, ActiveQuestion, AnswerStatus, AnswerStyle, AsrInstallResult, AsrPreflightIssue, ComponentState (+14 more)
 
 ### Community 10 - "App.tsx"
-Cohesion: 0.25
-Nodes (9): TelegramDeps, App(), Page, km, useAsrFeed(), useFeed(), useSettingsFeed(), useSnapshot() (+1 more)
+Cohesion: 0.19
+Nodes (9): App(), Page, ProfilePage(), reindexDir(), km, useAsrFeed(), useFeed(), useSettingsFeed() (+1 more)
 
 ### Community 11 - "preflight.ts"
-Cohesion: 0.15
-Nodes (14): canBindLoopback(), checkEnvironment(), checkServer(), CheckState, cpuFeatures(), MSG, parseCpuProbe(), PreflightDeps (+6 more)
+Cohesion: 0.11
+Nodes (15): canBindLoopback(), checkEnvironment(), checkServer(), CheckState, cpuFeatures(), MSG, parseCpuProbe(), PreflightDeps (+7 more)
 
 ### Community 12 - "SessionManager"
-Cohesion: 0.12
-Nodes (4): SessionManager, ComponentStatus, StatusMsg, TranscriptSegment
+Cohesion: 0.06
+Nodes (21): PromptInput, AnswerBoard, Inflight, SessionDeps, SessionManager, proceed(), SpeechWait, StreamSlot (+13 more)
 
 ### Community 13 - "vitest"
-Cohesion: 0.09
-Nodes (18): vitest, opts, ROOT, extractText(), importDoc(), { build, productName }, { manifest, installedFiles }, nsh (+10 more)
+Cohesion: 0.13
+Nodes (10): vitest, ROOT, extractText(), importDoc(), { build }, ROOT, blocked, M (+2 more)
 
 ### Community 14 - "errors.ts"
-Cohesion: 0.20
-Nodes (12): RFC-9110, ProviderError, mapError(), appError(), extractMessage(), fromHttp(), MESSAGES, rejectsGoogleKey() (+4 more)
+Cohesion: 0.14
+Nodes (13): RFC-9110, BlockedListener, ProviderError, UrlCheck, mapError(), extractMessage(), fromHttp(), MESSAGES (+5 more)
 
 ### Community 15 - "diagnostics.ts"
-Cohesion: 0.13
-Nodes (14): DiagDeps, ROLE_LABEL, runDiagnostics(), BlockedListener, checkEndpoint(), isLoopbackUrl(), NetGuard, UrlCheck (+6 more)
+Cohesion: 0.11
+Nodes (19): DiagDeps, ROLE_LABEL, runDiagnostics(), isLoopbackUrl(), NetGuard, TestResult, isLocalTarget(), ProviderRegistry (+11 more)
 
 ### Community 16 - "detector.ts"
-Cohesion: 0.09
-Nodes (33): askBehindPleasantry(), askBesideCourtesy(), askBesidePlainCourtesy(), asks(), CALLED, Classification, classify(), CODING (+25 more)
+Cohesion: 0.10
+Nodes (28): askBehindPleasantry(), askBesideCourtesy(), askBesidePlainCourtesy(), asks(), CALLED, classify(), CODING, COURTESY (+20 more)
 
 ### Community 19 - "QuestionCoordinator"
-Cohesion: 0.17
-Nodes (4): QuestionCoordinator, Candidate, QuestionTrigger, UtteranceKind
+Cohesion: 0.14
+Nodes (5): mergeKind(), QuestionCoordinator, Classification, Candidate, UtteranceKind
 
 ### Community 20 - "Overlay.tsx"
-Cohesion: 0.13
-Nodes (19): react-dom@^19.3.1, react-dom, emptySnapshot(), MAC_SYMBOLS, NAMED, pretty(), WIN_NAMES, bulletLines() (+11 more)
+Cohesion: 0.14
+Nodes (17): react-dom, emptySnapshot(), MAC_SYMBOLS, NAMED, pretty(), WIN_NAMES, codeBlocks(), Overlay() (+9 more)
 
 ### Community 21 - "i18n.test.ts"
-Cohesion: 0.24
-Nodes (8): DICT, detectUiLang(), NOT_UI, ROOT, runsAtImport(), Scan, scan(), sources()
+Cohesion: 0.19
+Nodes (10): typescript@^5.9.3, typescript, DICT, detectUiLang(), NOT_UI, ROOT, runsAtImport(), Scan (+2 more)
 
 ### Community 22 - "redact.ts"
-Cohesion: 0.36
-Nodes (6): EnvFacts, buildReport(), ReportInput, newIssueUrl(), REPO_URL, base
+Cohesion: 0.22
+Nodes (11): EnvFacts, handle(), log(), systemAudio, buildReport(), ReportInput, redact(), redactDeep() (+3 more)
 
 ### Community 23 - "audio-fallback.test.ts"
 Cohesion: 0.10
-Nodes (17): EARLY_ENDS, HELPER_RESTARTS, STABLE_MS, createMediaStreamSource(), DEVICES, getDisplayMedia, HELPER_FAILURES, helperStart (+9 more)
+Nodes (19): ProbeResult, EARLY_ENDS, HELPER_RESTARTS, STABLE_MS, HelperFailure, createMediaStreamSource(), DEVICES, getDisplayMedia (+11 more)
 
 ### Community 24 - "errors.ts"
-Cohesion: 0.15
-Nodes (18): AdapterDeps, joinUrl(), ProviderAdapter, TestResult, AnthropicAdapter, rejectsParam(), createAdapter(), Thinking (+10 more)
+Cohesion: 0.13
+Nodes (19): AdapterDeps, joinUrl(), ProviderAdapter, AnthropicAdapter, rejectsParam(), createAdapter(), GeminiAdapter, send() (+11 more)
 
 ### Community 25 - "makePdf"
 Cohesion: 0.26
@@ -237,9 +234,13 @@ Nodes (22): env, runs-on, steps, strategy, ELECTRON_SKIP_BINARY_DOWNLOAD, jobs, 
 Cohesion: 0.09
 Nodes (21): runs-on, steps, timeout-minutes, jobs, build, name, on, workflow_dispatch (+13 more)
 
-### Community 28 - "mac-media.test.ts"
-Cohesion: 0.21
-Nodes (7): MAC_AUDIO_HINT, MAC_MIC_HINT, MAC_SCREEN_HINT, MediaAccess, createMediaStreamSource(), electron, screens
+### Community 28 - "SettingsPage.tsx"
+Cohesion: 0.23
+Nodes (16): AudioTab(), ProvidersTab(), DiagnosticsTab(), OverlayTab(), PrivacyTab(), SettingsPage(), shortcutProblem(), ShortcutsTab() (+8 more)
+
+### Community 29 - "extract.ts"
+Cohesion: 0.27
+Nodes (7): docxText(), extract(), ExtractJob, OLE, pdfPages(), reasonOf(), Refusal
 
 ### Community 30 - "with"
 Cohesion: 0.07
@@ -250,28 +251,28 @@ Cohesion: 0.10
 Nodes (9): AsrManagerOptions, CFG, failing(), FakeSidecar, gate(), hangs(), isWarmup(), servers (+1 more)
 
 ### Community 32 - "runner.ts"
-Cohesion: 0.12
-Nodes (17): isRetryable(), estimateTokens(), RunCallbacks, RunOptions, RunResult, runStream(), tailPrefix(), ThinkFilter (+9 more)
+Cohesion: 0.15
+Nodes (14): appError(), isRetryable(), toAppError(), estimateTokens(), RunCallbacks, RunOptions, RunResult, runStream() (+6 more)
 
 ### Community 33 - "db.ts"
-Cohesion: 0.22
-Nodes (7): Bm25Index, Chunk, extractLineNumbers(), retrieveKnowledge(), sliceLineWindow(), STOP, tokenize()
+Cohesion: 0.17
+Nodes (11): Bm25Index, Chunk, chunkText(), extractLineNumbers(), retrieveKnowledge(), sliceLineWindow(), STOP, tokenize() (+3 more)
 
 ### Community 34 - "PreserveSig"
 Cohesion: 0.05
 Nodes (12): Loopback, DeviceUnavailableException, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator, IPropertyStore (+4 more)
 
 ### Community 35 - "tk"
-Cohesion: 0.22
-Nodes (4): CaptureController, outputSignature(), remoteError(), vadConfig()
+Cohesion: 0.21
+Nodes (4): CaptureController, helperDevice(), outputSignature(), Source
 
 ### Community 36 - "whisper.ts"
-Cohesion: 0.14
-Nodes (21): AsrBackend, AsrConfig, LANGS, MAX_BACKLOG_MS, requestTimeoutMs(), applyVocabulary(), connectionLost(), encodeWav() (+13 more)
+Cohesion: 0.13
+Nodes (22): AsrBackend, AsrConfig, AsrJob, LANGS, MAX_BACKLOG_MS, requestTimeoutMs(), applyVocabulary(), connectionLost() (+14 more)
 
 ### Community 37 - "settle.ts"
-Cohesion: 0.13
-Nodes (10): AsrJob, CUT_ACK_MS, SETTLE_MS, SettleDeps, SpeechSettler, run(), within(), CutWhen (+2 more)
+Cohesion: 0.15
+Nodes (8): CUT_ACK_MS, SETTLE_MS, SettleDeps, SpeechSettler, run(), within(), CutWhen, setup()
 
 ### Community 38 - "compilerOptions"
 Cohesion: 0.11
@@ -282,12 +283,12 @@ Cohesion: 0.14
 Nodes (17): author, dependencies, @anthropic-ai/sdk@^1.3.0, mammoth@^1.13.0, pdfjs-dist@^6.5.438, tesseract.js@^7.0.0, description, license (+9 more)
 
 ### Community 40 - "windows.ts"
-Cohesion: 0.15
-Nodes (14): makeDashboard(), toTray(), DEFAULT_SETTINGS, createDashboard(), createOverlay(), createPicker(), defaultOverlayBounds(), load() (+6 more)
+Cohesion: 0.19
+Nodes (12): DEFAULT_SETTINGS, attachContextMenu(), createDashboard(), createOverlay(), createPicker(), defaultOverlayBounds(), load(), preload (+4 more)
 
 ### Community 41 - "mac"
-Cohesion: 0.12
-Nodes (17): mac, NSAudioCaptureUsageDescription, NSMicrophoneUsageDescription, NSScreenCaptureUsageDescription, asarUnpack, category, entitlements, entitlementsInherit (+9 more)
+Cohesion: 0.15
+Nodes (13): mac, asarUnpack, category, entitlements, entitlementsInherit, files, hardenedRuntime, icon (+5 more)
 
 ### Community 42 - "assets.ts"
 Cohesion: 0.13
@@ -302,15 +303,15 @@ Cohesion: 0.19
 Nodes (11): bypassProxyForLoopback(), DEBUG_SWITCHES, forbiddenSwitch(), ignoreDevServer(), LAUNCHER_SWITCHES, LockdownHost, released(), requireValidCertificates() (+3 more)
 
 ### Community 45 - "build"
-Cohesion: 0.12
-Nodes (15): build, afterPack, appId, asarUnpack, beforePack, directories, dmg, electronLanguages (+7 more)
+Cohesion: 0.20
+Nodes (9): build, afterPack, appId, asarUnpack, beforePack, electronLanguages, extraResources, files (+1 more)
 
 ### Community 46 - "devDependencies"
-Cohesion: 0.12
-Nodes (16): devDependencies, electron@45.1.0, electron-builder@^26.18.0, react@^19.3.1, @types/node@^24.19.2, @types/react@^19.3.0, @types/react-dom@^19.3.0, typescript@^5.9.3 (+8 more)
+Cohesion: 0.13
+Nodes (15): devDependencies, electron@45.1.0, electron-builder@^26.18.0, react@^19.3.1, react-dom@^19.3.1, @types/node@^24.19.2, @types/react@^19.3.0, @types/react-dom@^19.3.0 (+7 more)
 
 ### Community 47 - "png.ts"
-Cohesion: 0.22
+Cohesion: 0.20
 Nodes (11): appIcon(), dmin(), chunk(), crc32(), CRC_TABLE, makeIco(), makePng(), Pixel (+3 more)
 
 ### Community 48 - "bitmapFontPdf"
@@ -319,46 +320,46 @@ Nodes (3): bitmapFontPdf(), obj(), stream()
 
 ### Community 49 - "api.ts"
 Cohesion: 0.14
-Nodes (21): Ctx, MAC_ASR_OPTIONS, PANE_LABEL, WIN_ASR_OPTIONS, ROLE_LABEL, STARTER_MODELS, api, CaptureMsg (+13 more)
+Nodes (23): Ctx, MAC_ASR_OPTIONS, PANE_LABEL, PlaybackDeviceSelect(), WIN_ASR_OPTIONS, ROLE_LABEL, ErrorText(), CaptureMsg (+15 more)
 
-### Community 50 - "session/manager.ts"
-Cohesion: 0.15
-Nodes (18): AnswerBoard, CoordinatorOptions, Decision, DEFAULT_COORDINATOR, Joins, mergeKind(), Tracked, Utterance (+10 more)
+### Community 50 - "coordinator.test.ts"
+Cohesion: 0.43
+Nodes (7): answered(), asked(), coord(), cut(), hear(), u(), id()
 
 ### Community 51 - "whisper-spawn.test.ts"
 Cohesion: 0.20
 Nodes (6): dir, exe(), fake, live(), manager(), Proc
 
-### Community 53 - "QuestionEvent"
-Cohesion: 0.27
-Nodes (4): PromptInput, ChatImage, QuestionEvent, ScreenTask
+### Community 53 - "coordinator.ts"
+Cohesion: 0.20
+Nodes (10): CoordinatorOptions, Decision, DEFAULT_COORDINATOR, Joins, Tracked, Utterance, isExpandRequest(), normalize() (+2 more)
 
-### Community 54 - "Onboarding.tsx"
-Cohesion: 0.15
-Nodes (10): Onboarding(), StepAsr(), StepModel(), StepProfile(), STEPS, StepTest(), AsrInstaller(), ModelSelect() (+2 more)
+### Community 54 - "probeLevel"
+Cohesion: 0.21
+Nodes (7): CancelledError, onMac(), openRemote(), openStream(), probeLevel(), remoteError(), vadConfig()
 
 ### Community 55 - "Picker.tsx"
-Cohesion: 0.18
-Nodes (9): PickerInit, barPos(), holePath(), LANGS, norm(), Picker(), move(), Rect (+1 more)
+Cohesion: 0.22
+Nodes (8): barPos(), holePath(), LANGS, norm(), Picker(), move(), Rect, rectStyle()
 
 ### Community 56 - "scripts"
 Cohesion: 0.15
 Nodes (13): scripts, build, dev, dist, dist:dir, dist:mac, dist:qa, icon (+5 more)
 
 ### Community 57 - "core.test.ts"
-Cohesion: 0.11
-Nodes (18): chunkText(), exportSession(), KIND, Row, ts(), handle(), log(), systemAudio (+10 more)
+Cohesion: 0.21
+Nodes (6): known, PATTERNS, registerSecret(), unregisterSecret(), Cipher, SecretStore
 
 ### Community 58 - "settings.ts"
-Cohesion: 0.18
-Nodes (9): deepMerge(), readJson(), SettingsStore, writeJson(), migrateAccelerator(), MODIFIER_ALIASES, normalizeAccelerator(), SHORTCUT_LABEL (+1 more)
+Cohesion: 0.21
+Nodes (7): deepMerge(), readJson(), SettingsStore, writeJson(), migrateAccelerator(), normalizeAccelerator(), DeepPartial
 
 ### Community 59 - "vad.test.ts"
 Cohesion: 0.30
 Nodes (8): Utterance, VadConfig, live(), phrase(), feed(), run(), silence(), speech()
 
 ### Community 60 - "importers.ts"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (15): CODE_EXTS, CODE_NAMES, Extract, failureText(), fromPages(), htmlToText(), IGNORE_DIRS, ImportedDocument (+7 more)
 
 ### Community 61 - "nsis"
@@ -366,32 +367,36 @@ Cohesion: 0.20
 Nodes (10): nsis, allowToChangeInstallationDirectory, artifactName, createDesktopShortcut, deleteAppDataOnUninstall, include, oneClick, perMachine (+2 more)
 
 ### Community 62 - "capture.ts"
-Cohesion: 0.14
-Nodes (16): electron, lockDownSessions(), ensureMicrophone(), isMac(), mediaAccess(), openPrivacyPane(), PANES, screenSources() (+8 more)
+Cohesion: 0.13
+Nodes (13): captureAndAnswerWithScreen(), quickSnapScreen(), screenCtx(), voiceAndScreen(), captureAutoScreenContext(), CaptureContext, captureDisplayPng(), dispatchScreenImage() (+5 more)
 
-### Community 63 - "shared/loopback.ts"
-Cohesion: 0.16
-Nodes (11): fallbackNotifier(), Sessions, tMsg(), DEVICE_LOST_NOTICE, LOOPBACK_REASON, SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE, fallback (+3 more)
+### Community 63 - "RemotePolicy"
+Cohesion: 0.20
+Nodes (5): Ended, LoopbackStartError, openHelper(), RemotePolicy, LoopbackFailure
 
 ### Community 64 - "i18n/index.ts"
-Cohesion: 0.21
-Nodes (12): Home(), KIND_LABEL, PRESET_LABEL, STYLE_LABEL, fmtDate(), Status(), COLUMN, LOCALE (+4 more)
+Cohesion: 0.16
+Nodes (17): react, exportSession(), KIND, Row, ts(), History(), Home(), KIND_LABEL (+9 more)
 
-### Community 65 - "gemini.test.ts"
-Cohesion: 0.19
-Nodes (7): GeminiAdapter, send(), thinkingOptions(), Sent, server(), ask(), fetch()
+### Community 65 - "providers.test.ts"
+Cohesion: 0.22
+Nodes (9): adapter(), guard, lastBody, lastHeaders, Mode, noSleep, reply(), req (+1 more)
 
 ### Community 66 - "silero.ts"
 Cohesion: 0.16
 Nodes (5): onnxruntime-node@^1.31.1, onnxruntime-node, Ort, SileroGate, FetchFn
 
-### Community 67 - ".answerNow"
-Cohesion: 0.27
-Nodes (3): proceed(), SpeechWait, SetupOpts
+### Community 67 - "extendInfo"
+Cohesion: 0.50
+Nodes (4): NSAudioCaptureUsageDescription, NSMicrophoneUsageDescription, NSScreenCaptureUsageDescription, extendInfo
 
-### Community 69 - "BudgetManager"
-Cohesion: 0.19
-Nodes (6): BudgetDecision, BudgetDeps, BudgetManager, dayKey(), BudgetLimits, ModelPrice
+### Community 69 - "directories"
+Cohesion: 0.67
+Nodes (3): directories, buildResources, output
+
+### Community 70 - "permissions.ts"
+Cohesion: 0.24
+Nodes (10): electron, lockDownSessions(), ensureMicrophone(), isMac(), mediaAccess(), openPrivacyPane(), PANES, screenSources() (+2 more)
 
 ### Community 71 - "electron.vite.config.ts"
 Cohesion: 0.33
@@ -417,37 +422,37 @@ Nodes (9): ensureOverlay(), showOverlay(), toggleOverlay(), PresetInfo, PRESETS,
 Cohesion: 0.24
 Nodes (4): diagnoseWhisperFailure(), freePort(), spawnFailure(), WhisperSidecar
 
-### Community 80 - "build-loopback.cjs"
-Cohesion: 0.25
-Nodes (6): { join }, { readFileSync }, build(), { execFileSync }, { join }, { mkdirSync }
+### Community 79 - "dmg"
+Cohesion: 0.67
+Nodes (3): dmg, artifactName, writeUpdateInfo
 
 ### Community 83 - "after-pack.cjs"
 Cohesion: 0.33
 Nodes (3): ADDED, { dirname, join }, { mkdirSync, readdirSync, writeFileSync }
 
-### Community 84 - "qaData.ts"
-Cohesion: 0.70
-Nodes (4): inside(), qaDataDir(), QaStart, real()
+### Community 84 - "installer.test.ts"
+Cohesion: 0.16
+Nodes (11): inside(), qaDataDir(), QaStart, real(), { build, productName }, { manifest, installedFiles }, nsh, ROOT (+3 more)
 
 ## Knowledge Gaps
 - **1 isolated node(s):** `RFC-9110`
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 545 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **13 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 546 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **8 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `t()` connect `t` to `manager.test.ts`, `main/index.ts`, `bridge.ts`, `audio/loopback.ts`, `Overlay.tsx`, `audio.ts`, `App.tsx`, `preflight.ts`, `SessionManager`, `vitest`, `errors.ts`, `diagnostics.ts`, `AsrManager`, `Overlay.tsx`, `i18n.test.ts`, `errors.ts`, `.request`, `asr-manager.test.ts`, `runner.ts`, `whisper.ts`, `windows.ts`, `assets.ts`, `api.ts`, `session/manager.ts`, `QuestionEvent`, `Onboarding.tsx`, `Picker.tsx`, `core.test.ts`, `importers.ts`, `capture.ts`, `shared/loopback.ts`, `i18n/index.ts`, `silero.ts`, `BudgetManager`, `WhisperSidecar`, `scanProjectDir`?**
-  _High betweenness centrality (0.126) - this node is a cross-community bridge._
+- **Why does `t()` connect `t` to `manager.test.ts`, `main/index.ts`, `bridge.ts`, `audio/loopback.ts`, `audio.ts`, `App.tsx`, `preflight.ts`, `SessionManager`, `vitest`, `errors.ts`, `diagnostics.ts`, `AsrManager`, `Overlay.tsx`, `i18n.test.ts`, `errors.ts`, `SettingsPage.tsx`, `asr-manager.test.ts`, `runner.ts`, `whisper.ts`, `windows.ts`, `assets.ts`, `api.ts`, `probeLevel`, `Picker.tsx`, `core.test.ts`, `importers.ts`, `capture.ts`, `RemotePolicy`, `i18n/index.ts`, `silero.ts`, `permissions.ts`, `WhisperSidecar`, `scanProjectDir`?**
+  _High betweenness centrality (0.139) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `registerIpc()` (e.g. with `.devices()` and `.stop()`) actually correct?**
   _`registerIpc()` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-9110` to the rest of the system?**
   _1 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `manager.test.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.14153846153846153 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `vitest` to `manager.test.ts`, `importers.ts`, `audio/loopback.ts`, `Overlay.tsx`, `preflight.ts`, `errors.ts`, `Overlay.tsx`, `i18n.test.ts`, `redact.ts`, `audio-fallback.test.ts`, `mac-media.test.ts`, `asr-manager.test.ts`, `runner.ts`, `db.ts`, `whisper.ts`, `settle.ts`, `package.json`, `windows.ts`, `assets.ts`, `lockdown.test.ts`, `devDependencies`, `session/manager.ts`, `whisper-spawn.test.ts`, `core.test.ts`, `settings.ts`, `vad.test.ts`, `importers.ts`, `shared/loopback.ts`, `gemini.test.ts`, `SystemAudioMessage`?**
-  _High betweenness centrality (0.100) - this node is a cross-community bridge._
-- **Should `importers.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.11363636363636363 - nodes in this community are weakly interconnected._
-- **Why does `build` connect `build` to `package.json`, `electronFuses`, `mac`, `win`, `after-pack.cjs`, `nsis`?**
-  _High betweenness centrality (0.089) - this node is a cross-community bridge._
+  _Cohesion score 0.06328320802005012 - nodes in this community are weakly interconnected._
+- **Why does `vitest` connect `vitest` to `manager.test.ts`, `importers.ts`, `audio/loopback.ts`, `Overlay.tsx`, `audio.ts`, `preflight.ts`, `errors.ts`, `Overlay.tsx`, `i18n.test.ts`, `redact.ts`, `audio-fallback.test.ts`, `asr-manager.test.ts`, `runner.ts`, `db.ts`, `whisper.ts`, `settle.ts`, `package.json`, `windows.ts`, `assets.ts`, `lockdown.test.ts`, `devDependencies`, `coordinator.test.ts`, `whisper-spawn.test.ts`, `stream`, `settings.ts`, `vad.test.ts`, `importers.ts`, `providers.test.ts`, `installer.test.ts`?**
+  _High betweenness centrality (0.094) - this node is a cross-community bridge._
+- **Should `t` be split into smaller, more focused modules?**
+  _Cohesion score 0.08599033816425121 - nodes in this community are weakly interconnected._
+- **Why does `build` connect `build` to `directories`, `package.json`, `electronFuses`, `mac`, `win`, `dmg`, `after-pack.cjs`, `nsis`?**
+  _High betweenness centrality (0.088) - this node is a cross-community bridge._

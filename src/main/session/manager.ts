@@ -40,7 +40,7 @@ export interface SessionDeps {
   db: Db
   profile(): Profile
   resolve(role: ModelRole): ResolvedTarget | null
-  fallback(role: ModelRole, excludeProviderId: string): ResolvedTarget | null
+  fallback(role: ModelRole, excludeProviderId: string, excludeModels?: Set<string>): ResolvedTarget | null
   budget: BudgetManager
   newId(): string
   now(): number
@@ -115,6 +115,7 @@ export class SessionManager {
   private coord: QuestionCoordinator | null = null
   private board = new AnswerBoard()
   private inflight = new Map<string, Inflight>()
+  private cooledDown = new Map<string, number>()
   private finals: TranscriptSegment[] = []
   private allChunks: Chunk[] = []
   private index: Bm25Index | null = null
@@ -728,9 +729,22 @@ export class SessionManager {
     })
     base.promptPreset = prompt.preset
 
+    const nowMs = this.d.now()
+    for (const [k, until] of this.cooledDown) {
+      if (until <= nowMs) this.cooledDown.delete(k)
+    }
+    const tried = new Set<string>(this.cooledDown.keys())
     let target: ResolvedTarget = initial
-    let fellBack = false
+    if (tried.has(`${initial.cfg.id}/${initial.model}`)) {
+      const pre = this.d.fallback(role, initial.cfg.id, tried)
+      const now = this.d.settings()
+      if (pre && (pre.isLocal || (now.consent.cloud && !now.offline))) {
+        target = pre
+      }
+    }
+    let switches = 0
     while (true) {
+      tried.add(`${target.cfg.id}/${target.model}`)
       const gate = this.d.budget.canStart(target.isLocal)
       if (!gate.ok) {
         const money = gate.reason !== 'rate' && gate.reason !== 'concurrency'
@@ -804,7 +818,14 @@ export class SessionManager {
           this.finish({ ...ev, text, status: this.board.isActive(q.questionId, q.revision) ? 'cancelled' : 'stale', error: err }, publish)
           return
         }
-        const candidate = !fellBack && !text && ['timeout', 'server', 'rate_limit', 'network'].includes(err.code) ? this.d.fallback(role, target.cfg.id) : null
+        const candidate =
+          switches < 3 && !text && ['timeout', 'server', 'rate_limit', 'quota', 'network'].includes(err.code)
+            ? this.d.fallback(role, target.cfg.id, tried)
+            : null
+        if (err.code === 'quota' || err.code === 'rate_limit') {
+          const ttl = err.code === 'quota' ? 600_000 : Math.max(30_000, Math.min(300_000, err.retryAfterMs ?? 60_000))
+          this.cooledDown.set(`${target.cfg.id}/${target.model}`, this.d.now() + ttl)
+        }
         // I apply the cloud consent gate to the fallback too: a local failure must not leak CV and transcript to the cloud.
         const now = this.d.settings()
         const fb = candidate && (candidate.isLocal || (now.consent.cloud && !now.offline)) ? candidate : null
@@ -819,7 +840,7 @@ export class SessionManager {
             })
           )
           target = fb
-          fellBack = true
+          switches++
           continue
         }
         this.finish({ ...ev, text, status: 'error', error: err }, publish)

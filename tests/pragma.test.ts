@@ -7,11 +7,13 @@ import { htmlToText, scanProjectDir } from '../src/main/context/importers'
 import { buildPrompt, detectLang } from '../src/main/context/prompt'
 import { Bm25Index, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
+import { fromHttp } from '../src/main/providers/errors'
 import { classify } from '../src/main/session/detector'
 import { SessionManager, type ResolvedTarget } from '../src/main/session/manager'
 import { Db } from '../src/main/storage/db'
 import { DEFAULT_SETTINGS, deepMerge } from '../src/main/storage/settings'
 import { chunkTelegramMessage, TelegramBridge, type FetchLike } from '../src/main/telegram/bridge'
+import { pickBestModel } from '../src/shared/models'
 import type { ChatRequest, Profile, ProviderConfig, QuestionEvent, StreamChunk } from '../src/shared/types'
 
 describe('Pragma defense & mentorship features', () => {
@@ -541,6 +543,109 @@ describe('Security & ScreenAwareDefense hardening', () => {
         await new Promise((r) => setTimeout(r, 10))
       }
       expect(captureAutoScreen).toHaveBeenCalledTimes(1)
+    } finally {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // Ignore Windows SQLite lock during temp cleanup
+      }
+    }
+  })
+
+  it('picks optimal fast, deep, and vision models automatically and falls back on quota errors', async () => {
+    const pickedQuick = pickBestModel('openrouter', 'quick_answer', [
+      { id: 'anthropic/claude-sonnet-4', vision: true },
+      { id: 'google/gemini-2.5-flash', vision: true }
+    ])
+    const pickedDeep = pickBestModel('openrouter', 'deep_answer', [
+      { id: 'google/gemini-2.5-flash', vision: true },
+      { id: 'anthropic/claude-sonnet-4', vision: true }
+    ])
+    expect(pickedQuick).toBe('google/gemini-2.5-flash')
+    expect(pickedDeep).toBe('anthropic/claude-sonnet-4')
+
+    const dir = mkdtempSync(join(tmpdir(), 'pragma-quota-'))
+    const primaryCalls: string[] = []
+    const fallbackCalls: string[] = []
+    const failingAdapter: ProviderAdapter = {
+      async listModels() {
+        return []
+      },
+      async *stream(req): AsyncIterable<StreamChunk> {
+        primaryCalls.push(req.model)
+        yield* []
+        throw fromHttp(402, JSON.stringify({ error: { message: 'insufficient credit balance' } }))
+      }
+    }
+    const fastAdapter: ProviderAdapter = {
+      async listModels() {
+        return []
+      },
+      async *stream(req): AsyncIterable<StreamChunk> {
+        fallbackCalls.push(req.model)
+        yield { type: 'text', text: 'fast fallback answer' }
+        yield { type: 'usage', inputTokens: 5, outputTokens: 3 }
+      }
+    }
+    const primaryCfg: ProviderConfig = {
+      id: 'p1',
+      label: 'Primary',
+      preset: 'openrouter',
+      protocol: 'openai',
+      baseUrl: 'http://127.0.0.1:1',
+      hasKey: false,
+      allowFallback: true,
+      timeoutMs: 5000
+    }
+    const fastCfg: ProviderConfig = {
+      id: 'p2',
+      label: 'Fast Local',
+      preset: 'ollama',
+      protocol: 'openai',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      hasKey: false,
+      allowFallback: true,
+      timeoutMs: 5000
+    }
+    const primaryTarget: ResolvedTarget = { cfg: primaryCfg, model: 'paid-model', adapter: failingAdapter, isLocal: true }
+    const fastTarget: ResolvedTarget = { cfg: fastCfg, model: 'qwen2.5:7b', adapter: fastAdapter, isLocal: true }
+    const profile: Profile = { id: 'default', name: 'OS', preset: 'os_lab', style: 'natural', notes: '' }
+    const settings = deepMerge(DEFAULT_SETTINGS, { screenAwareDefense: false, autoAnswer: false })
+    const db = new Db(join(dir, 'k.db'))
+    let n = 0
+    const mgr = new SessionManager({
+      settings: () => settings,
+      db,
+      profile: () => profile,
+      resolve: () => primaryTarget,
+      fallback: (_role, _exclude, excludeModels) => (excludeModels?.has('p2/qwen2.5:7b') ? null : fastTarget),
+      budget: new BudgetManager(settings.budget, {}, { now: Date.now, spentTodayBefore: () => 0 }),
+      newId: () => `id${++n}`,
+      now: Date.now,
+      emit: () => {},
+      log: () => {}
+    })
+
+    try {
+      mgr.start({ mode: 'live' })
+      mgr.askTyped('Що робить fork()?')
+      const t0 = Date.now()
+      while (mgr.snap.answers.say?.status !== 'done' || mgr.snap.answers.points?.status !== 'done') {
+        if (Date.now() - t0 > 2000) throw new Error('timeout waiting for quota fallback answer')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(primaryCalls).toEqual(['paid-model'])
+      expect(fallbackCalls).toEqual(['qwen2.5:7b', 'qwen2.5:7b'])
+      expect(mgr.snap.answers.say?.text).toContain('fast fallback answer')
+
+      // Next request immediately skips cooled-down paid-model without retrying 402
+      mgr.askTyped('Наступне питання')
+      const t1 = Date.now()
+      while (fallbackCalls.length < 4) {
+        if (Date.now() - t1 > 2000) throw new Error('timeout waiting for cooldown skip')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(primaryCalls).toEqual(['paid-model'])
     } finally {
       try {
         rmSync(dir, { recursive: true, force: true })

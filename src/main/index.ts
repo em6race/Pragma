@@ -1075,7 +1075,7 @@ app.whenReady().then(() => {
     db,
     profile,
     resolve: (role) => registry.resolve(role, s()),
-    fallback: (role, exclude) => registry.fallback(role, exclude, s()),
+    fallback: (role, exclude, excludeModels) => registry.fallback(role, exclude, s(), excludeModels),
     budget,
     newId: () => randomUUID(),
     now: Date.now,

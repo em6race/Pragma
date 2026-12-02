@@ -1781,5 +1781,6 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Selected path is not a folder',
     'Вказаний шлях не є папкою',
     '所选路径不是文件夹'
-  ]
+  ],
+  'Автоподбор моделей': ['Auto-pick best models', 'Автопідбір моделей', '自动选择最佳模型']
 }

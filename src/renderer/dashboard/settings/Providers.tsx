@@ -1,4 +1,5 @@
 import { t, tk } from '@shared/i18n'
+import { pickBestModel } from '@shared/models'
 import { useEffect, useState } from 'react'
 import type { ModelInfo, ModelRole, ProviderConfig, ProviderPreset } from '@shared/types'
 import { api, isMac, type PresetInfo, type ProviderTestReport } from '../../lib/api'
@@ -29,7 +30,7 @@ export function ProviderForm({
   const [label, setLabel] = useState(initial?.label ?? t(presets.ollama.label))
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? presets.ollama.baseUrl)
   const [key, setKey] = useState('')
-  const [allowFallback, setAllowFallback] = useState(initial?.allowFallback ?? false)
+  const [allowFallback, setAllowFallback] = useState(initial?.allowFallback ?? true)
   const [timeoutMs, setTimeoutMs] = useState(initial?.timeoutMs ?? 12000)
   const [err, setErr] = useState<string | null>(null)
   const [warn, setWarn] = useState<string | null>(null)
@@ -258,19 +259,48 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
   )
 }
 
-const STARTER_MODELS: Record<string, string[]> = {
-  gemini: ['gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'],
-  openai: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1'],
-  anthropic: ['claude-sonnet-4-5', 'claude-3-5-haiku-latest'],
-  openrouter: ['google/gemini-2.5-flash', 'anthropic/claude-sonnet-4', 'openai/gpt-4.1-mini'],
-  mistral: ['mistral-large-latest', 'mistral-small-latest', 'codestral-latest'],
-  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
-  deepseek: ['deepseek-chat', 'deepseek-reasoner']
-}
-
 export function ProvidersTab({ ctx }: { ctx: Ctx }) {
   const [providers, reload] = useAsync(() => api.providers.list(), [])
   const [editing, setEditing] = useState<ProviderConfig | 'new' | null>(null)
+  const [picking, setPicking] = useState(false)
+
+  const autoPickRoles = async (targetList?: ProviderConfig[]) => {
+    setPicking(true)
+    try {
+      const list = targetList ?? (await api.providers.list())
+      if (!list.length) return
+      const fetched = await Promise.all(
+        list.map(async (p) => {
+          try {
+            return [p, await api.providers.models(p.id, false)] as const
+          } catch {
+            return [p, [] as ModelInfo[]] as const
+          }
+        })
+      )
+      const pickFor = (role: ModelRole) => {
+        for (const [p, models] of fetched) {
+          const m = pickBestModel(p.preset, role, models)
+          if (m) return { providerId: p.id, model: m }
+        }
+        return null
+      }
+      const quick = pickFor('quick_answer')
+      const deep = pickFor('deep_answer') ?? quick
+      const vision = pickFor('vision') ?? quick
+      if (quick || deep || vision) {
+        await ctx.patch({
+          roles: {
+            ...(quick ? { quick_answer: quick } : {}),
+            ...(deep ? { deep_answer: deep } : {}),
+            ...(vision ? { vision } : {})
+          }
+        })
+      }
+    } finally {
+      setPicking(false)
+    }
+  }
 
   const handleSaved = async () => {
     const prevIds = new Set((providers ?? []).map((p) => p.id))
@@ -278,23 +308,23 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
     reload()
     const list = await api.providers.list()
     const created = list.find((p) => !prevIds.has(p.id)) ?? list[0]
-    if (!created || ctx.settings.roles.quick_answer) return
-    let picked = STARTER_MODELS[created.preset]?.[0] ?? ''
+    if (!created) return
+    let models: ModelInfo[] = []
     try {
-      const models = await api.providers.models(created.id, true)
-      if (models.length) {
-        const preferred = (STARTER_MODELS[created.preset] ?? []).find((id) => models.some((m) => m.id === id))
-        picked = preferred ?? models[0].id
-      }
+      models = await api.providers.models(created.id, true)
     } catch {
-      // ignore fetch failures here; RoleRow still lets the user inspect/refresh/pick manually
+      // ignore fetch failures here; pickBestModel falls back cleanly to preset fast/deep models
     }
-    if (picked) {
+    const r = ctx.settings.roles
+    const quick = !r.quick_answer ? pickBestModel(created.preset, 'quick_answer', models) : ''
+    const deep = !r.deep_answer ? pickBestModel(created.preset, 'deep_answer', models) || quick : ''
+    const vision = !r.vision ? pickBestModel(created.preset, 'vision', models) || quick : ''
+    if (quick || deep || vision) {
       await ctx.patch({
         roles: {
-          quick_answer: { providerId: created.id, model: picked },
-          deep_answer: { providerId: created.id, model: picked },
-          vision: { providerId: created.id, model: picked }
+          ...(quick ? { quick_answer: { providerId: created.id, model: quick } } : {}),
+          ...(deep ? { deep_answer: { providerId: created.id, model: deep } } : {}),
+          ...(vision ? { vision: { providerId: created.id, model: vision } } : {})
         }
       })
     }
@@ -349,7 +379,12 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
 
       {!!providers?.length && (
         <section className="card col" style={{ gap: 16 }}>
-          <h2>{t('Какая модель за что отвечает')}</h2>
+          <div className="row between">
+            <h2>{t('Какая модель за что отвечает')}</h2>
+            <button className="btn sm" disabled={picking} onClick={() => void autoPickRoles(providers)}>
+              {t('Автоподбор моделей')}
+            </button>
+          </div>
           <div className="small muted">{t('Список моделей берётся из API провайдера. Новую модель можно вписать вручную.')}</div>
           {(['quick_answer', 'deep_answer', 'vision'] as ModelRole[]).map((r) => (
             <RoleRow key={r} ctx={ctx} role={r} providers={providers} />

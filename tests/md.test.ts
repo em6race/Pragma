@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { bulletLines, Markdown, MarkdownInline } from '../src/renderer/lib/md'
+import { bulletLines, MAX_PARSED, Markdown, MarkdownInline } from '../src/renderer/lib/md'
 
 const html = (text: string, streaming = false) => renderToStaticMarkup(createElement(MarkdownInline, { text, streaming }))
 const block = (text: string, streaming = false) => renderToStaticMarkup(createElement(Markdown, { text, streaming }))
@@ -171,12 +171,13 @@ describe('a hostile or endless answer', () => {
   })
 
   it('is drawn as text from some point on, and nothing of it is lost', () => {
-    const bold = '**a** '.repeat(8000)
+    const reps = Math.ceil((MAX_PARSED + 6000) / 6)
+    const bold = '**a** '.repeat(reps)
     for (const render of [html, block]) {
       for (const streaming of [true, false]) {
         const out = render(bold, streaming)
-        expect(out.split('<strong>').length - 1).toBe(Math.floor(20_000 / 6))
-        expect(text(out).replaceAll('*', '').trim()).toBe('a '.repeat(8000).trim())
+        expect(out.split('<strong>').length - 1).toBe(Math.floor(MAX_PARSED / 6))
+        expect(text(out).replaceAll('*', '').trim()).toBe('a '.repeat(reps).trim())
       }
     }
     const lines = Array.from({ length: 5000 }, (_, i) => `- строка ${i} <b>`).join('\n')
@@ -188,8 +189,8 @@ describe('a hostile or endless answer', () => {
 
   it('keeps the marks and the characters where it changes', () => {
     for (const render of [html, block]) {
-      expect(text(render('a'.repeat(19_998) + '**b' + 'c'.repeat(100), true))).toBe('a'.repeat(19_998) + '**b' + 'c'.repeat(100))
-      expect(render('a'.repeat(19_999) + '\u{1f600}' + 'c'.repeat(100))).toContain('\u{1f600}')
+      expect(text(render('a'.repeat(MAX_PARSED - 2) + '**b' + 'c'.repeat(100), true))).toBe('a'.repeat(MAX_PARSED - 2) + '**b' + 'c'.repeat(100))
+      expect(render('a'.repeat(MAX_PARSED - 1) + '\u{1f600}' + 'c'.repeat(100))).toContain('\u{1f600}')
     }
   })
 })

@@ -43,7 +43,7 @@ const SCREEN = [
   /(на экране|я расшарил|посмотрите на (код|экран)|этот код|в этом фрагменте|что делает (этот|эта) )/,
   /(на екрані|подивіться на (код|екран)|цей код|у цьому фрагменті|що робить (цей|ця) )/,
   /(na obrazovke|zdieľam obrazovku|tento k[oó]d|pozrite sa na (k[oó]d|obrazovku)|čo rob[ií] (tento|táto|toto) )/u,
-  /(?:(?<!\p{L})(?:line|lines|riadok|riadku|riadky|рядок|рядка|рядку|строка|строке|строку|строкі|строці)\s*#?\s*\d+(?!\p{L})|(?<!\p{L})\d+\s*(?:строці|строке|строка|рядку|рядок|riadku|riadok)(?!\p{L})|(?<![\p{L}\d])[Ll]\d{1,5}(?!\p{L}))/u
+  /(?:(?<!\p{L})(?:line|lines|rows?|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})\s*(?:#|№|č\.?|no\.?)?\s*\d+(?!\p{L})|(?<!\p{L})\d+\s*(?:[-–.]?\s*(?:му|го|й)\s*)?(?:line|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})(?!\p{L})|(?<![\p{L}\d])[Ll]\d{1,5}(?!\p{L}))/u
 ]
 
 const LEAD_EN =
@@ -82,7 +82,7 @@ function judged(raw: string): string {
 }
 
 // A greeting or thanks may come before a question or after it; what is left of the phrase then decides what it is.
-const THANKS = String.raw`(?:спасибо(?: большое| огромное| вам| тебе| за (?:ответ|рассказ|пояснение|уточнение))*|благодарю(?: вас)?|дякую(?: вам| тобі| за (?:відповідь|розповідь))*|thank you(?: very much| so much)?(?: for (?:that|sharing|(?:the|your) answer))?|thanks(?: a lot| so much)?(?: for (?:that|sharing|(?:the|your) answer))?)`
+const THANKS = String.raw`(?:спасибо(?: большое| огромное| вам| тебе| за (?:ответ|рассказ|пояснение|уточнение))*|благодарю(?: вас)?|дякую(?: вам| тобі| за (?:відповідь|розповідь))*|ďakujem(?: vám| ti| pekne| veľmi)?(?: za (?:pozornosť|odpoveď|vysvetlenie|otázku))*|vďaka|díky|thank you(?: very much| so much)?(?: for (?:that|sharing|(?:the|your) answer))?|thanks(?: a lot| so much)?(?: for (?:that|sharing|(?:the|your) answer))?)`
 const GREETING = String.raw`(?:здравствуйте|здравствуй|привет|приветствую|добрый (?:день|вечер)|доброе утро|доброго дня|приятно познакомиться|рад(?:а|ы)? знакомству|привіт|вітаю|добрий (?:день|вечір)|доброго (?:дня|ранку|вечора)|приємно познайомитися|hello|hi|hey|good (?:morning|afternoon|evening)|(?:it's |it is )?nice to meet you(?: too)?)`
 const FILLER = String.raw`(?:да|ага|ну|так(?! как)|хорошо|отлично|(?:понятно|ясно|зрозуміло)(?=[.!]|,? (?:спасибо|дякую))|окей|большое|огромное|всем|ещё раз|еще раз|коллеги|дуже|щиро|добре|гаразд|чудово|усім|колеги|yes|yeah|ok|okay|great|good|well|so|alright|right|there|everyone|again)`
 const COURTESY = new RegExp(String.raw`^(?:(?:${THANKS}|${GREETING}|${FILLER})(?!\p{L})[\s,.!;:—–-]*)+`, 'u')

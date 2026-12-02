@@ -720,4 +720,20 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(legacyUkSk.messages[0].content).toContain('🇺🇦')
     expect(legacyUkSk.messages[0].content).toContain('Never use LaTeX')
   })
+
+  it('treats Czech/Slovak ASR line variants like řadku 138 as screen_reference and forbids line invention', () => {
+    expect(classify('Ďakujem za pozornosť. Povieď mi, čo je v řadku 138.')).toEqual({ kind: 'screen_reference', confidence: 'high' })
+    expect(classify('Díky, řádek 42')).toEqual({ kind: 'screen_reference', confidence: 'high' })
+    const p = buildPrompt({
+      question: 'Povieď mi, čo je v řadku 138.',
+      kind: 'say',
+      profile: { id: 'p1', name: 'OS', preset: 'os_lab', style: 'natural', notes: '' },
+      answerLang: 'sk',
+      uiLang: 'uk',
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: []
+    })
+    expect(p.messages[0].content).toContain('NEVER guess or invent what is written at a specific line number')
+  })
 })

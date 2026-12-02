@@ -257,7 +257,8 @@ export class QuestionCoordinator {
       for (const r of span) r.consumed = true
       // A question that waited is not lost when something was said after it: I answer both.
       const text = [...(held ? [held.text] : []), ...span.map((r) => r.text)].join(' ')
-      const kind = held?.kind ?? classify(text).kind
+      const textKind = classify(text).kind
+      const kind = textKind === 'screen_reference' ? 'screen_reference' : (held?.kind ?? textKind)
       const startMs = held?.u.startMs ?? span[0].startMs
       return this.open(text, { source: span[span.length - 1].source, text, startMs, endMs: lastEnd }, kind === 'statement' ? 'question' : kind, trigger)
     }

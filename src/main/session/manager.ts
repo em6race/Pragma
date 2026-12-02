@@ -26,6 +26,7 @@ import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision, type Joins } from './coordinator'
+import { classify } from './detector'
 import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
@@ -696,14 +697,15 @@ export class SessionManager {
       return
     }
     let resolvedScreen = screen
-    const needsAutoScreen = s.screenAwareDefense || q.kind === 'screen_reference'
+    const isScreenRef = q.kind === 'screen_reference' || classify(q.text).kind === 'screen_reference'
+    const needsAutoScreen = s.screenAwareDefense || isScreenRef
     if (!resolvedScreen && needsAutoScreen && this.d.captureAutoScreen && kind === 'say') {
       try {
         const autoScreen = await this.d.captureAutoScreen()
         if (!this.board.isActive(q.questionId, q.revision)) return
         if (autoScreen && (autoScreen.image || autoScreen.ocrText)) {
           resolvedScreen = { task: 'review', withCode: true, codeLang: '', image: autoScreen.image, ocrText: autoScreen.ocrText }
-          if (q.kind === 'screen_reference' && s.outputMode !== 'telegram') this.d.showOverlay?.()
+          if (isScreenRef && s.outputMode !== 'telegram') this.d.showOverlay?.()
         }
       } catch {
         // Screen auto-capture failure must not block the spoken/text answer path

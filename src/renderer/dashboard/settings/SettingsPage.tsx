@@ -708,6 +708,10 @@ function DiagnosticsTab({ ctx }: { ctx: Ctx }) {
             <button className="btn primary sm" onClick={() => void api.updater.install()}>
               {t('Перезапустить и обновить')}
             </button>
+          ) : upd?.state === 'available' ? (
+            <button className="btn primary sm" onClick={() => void api.updater.download()}>
+              {t('Скачать обновление')}
+            </button>
           ) : (
             <button className="btn sm" disabled={updBusy || upd?.state === 'checking' || upd?.state === 'downloading'} onClick={() => void checkUpdate()}>
               {updBusy || upd?.state === 'checking' ? t('Проверяю обновления…') : t('Проверить обновления')}
@@ -720,13 +724,15 @@ function DiagnosticsTab({ ctx }: { ctx: Ctx }) {
           <span className="muted">
             {upd?.state === 'downloaded'
               ? t('Обновление v{v} готово к установке', { v: upd.version ?? '' })
-              : upd?.state === 'downloading' || upd?.state === 'available'
-                ? t('Обновление скачивается: {p}%', { p: upd.percent ?? 0 })
-                : upd?.state === 'up_to_date'
-                  ? t('Установлена последняя версия')
-                  : upd?.state === 'error'
-                    ? (upd.error ?? '')
-                    : ''}
+              : upd?.state === 'available'
+                ? t('Доступно обновление v{v}', { v: upd.version ?? '' })
+                : upd?.state === 'downloading'
+                  ? t('Обновление скачивается: {p}%', { p: upd.percent ?? 0 })
+                  : upd?.state === 'up_to_date'
+                    ? t('Установлена последняя версия')
+                    : upd?.state === 'error'
+                      ? (upd.error ?? '')
+                      : ''}
           </span>
         </div>
       </Section>

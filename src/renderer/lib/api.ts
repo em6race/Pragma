@@ -190,6 +190,7 @@ export const api = {
   updater: {
     status: () => call<UpdateStatus>('km:updater:status'),
     check: () => call<UpdateStatus>('km:updater:check'),
+    download: () => call<UpdateStatus>('km:updater:download'),
     install: () => call<boolean>('km:updater:install')
   },
   open: (url: string) => call<void>('km:open', url)

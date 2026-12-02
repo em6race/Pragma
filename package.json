@@ -1,7 +1,7 @@
 {
   "name": "pragma",
   "productName": "Pragma",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Local-first AI defense & mentorship assistant (BYOK + Telegram)",
   "main": "out/main/index.js",
   "private": true,

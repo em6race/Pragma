@@ -1149,6 +1149,7 @@ function registerIpc(): void {
   handle('km:diagnostics:log', () => db.recentDiag(100))
   handle('km:updater:status', () => updaterMgr.status())
   handle('km:updater:check', () => updaterMgr.check(true))
+  handle('km:updater:download', () => updaterMgr.download())
   handle('km:updater:install', () => updaterMgr.installAndRestart())
   handle('km:diagnostics:report', async () => {
     if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps(loopbackExe)).catch(() => null))?.facts ?? null

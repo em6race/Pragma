@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
-import type { AppSnapshot, SessionStartOptions, UpdateStatus } from '@shared/types'
-import { api, km } from '../lib/api'
+import { useState } from 'react'
+import type { AppSnapshot, SessionStartOptions } from '@shared/types'
+import { api } from '../lib/api'
 import { useAsync } from '../lib/hooks'
 import { t } from '@shared/i18n'
 import { pretty } from '../lib/keys'
@@ -13,11 +13,6 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   const [sessions] = useAsync(() => api.history.list(), [snap.sessionId])
   const s = ctx.settings
   const [profiles, reloadProfiles] = useAsync(() => api.profiles.list(), [s.activeProfileId])
-  const [upd, setUpd] = useState<UpdateStatus | null>(null)
-  useEffect(() => {
-    void api.updater.status().then(setUpd).catch(() => {})
-    return km.onUpdater(setUpd)
-  }, [])
   const st = snap.status
   const activeProfile = profiles?.find((p) => p.id === s.activeProfileId)
   const uaHintOn = s.bilingualUaHint && activeProfile?.bilingualUa !== false
@@ -27,20 +22,6 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
 
   return (
     <div className="page col" style={{ gap: 18 }}>
-      {(upd?.state === 'available' || upd?.state === 'downloading' || upd?.state === 'downloaded') && (
-        <div className={`banner small row between wrap ${upd.state === 'downloaded' ? 'ok' : ''}`} style={{ gap: 10 }}>
-          <span>
-            {upd.state === 'downloaded'
-              ? t('Обновление v{v} готово к установке', { v: upd.version ?? '' })
-              : t('Доступно обновление v{v} — скачивается ({p}%)…', { v: upd.version ?? '', p: upd.percent ?? 0 })}
-          </span>
-          {upd.state === 'downloaded' && (
-            <button className="btn primary sm" onClick={() => void api.updater.install()}>
-              {t('Перезапустить и обновить')}
-            </button>
-          )}
-        </div>
-      )}
       {snap.notice && !snap.sessionId && <div className="banner warn">{snap.notice}</div>}
       <section className="hero card">
         <div className="col grow" style={{ gap: 12 }}>

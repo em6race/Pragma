@@ -1930,11 +1930,13 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Автооновлення працює у встановленій Windows-версії (Pragma Setup)',
     '自动更新仅适用于已安装的 Windows 版本 (Pragma Setup)'
   ],
-  'Доступно обновление v{v} — скачивается ({p}%)…': [
-    'Update v{v} available — downloading ({p}%)…',
-    'Доступне оновлення v{v} — завантаження ({p}%)…',
-    '有可用更新 v{v} — 正在下载 ({p}%)…'
+  'Доступно обновление v{v}': ['Update v{v} available', 'Доступне оновлення v{v}', '有可用更新 v{v}'],
+  'Загружается обновление v{v}: {p}%…': [
+    'Downloading update v{v}: {p}%…',
+    'Завантажується оновлення v{v}: {p}%…',
+    '正在下载更新 v{v}：{p}%…'
   ],
+  'Скачать обновление': ['Download update', 'Завантажити оновлення', '下载更新'],
   'Обновление v{v} готово к установке': [
     'Update v{v} is ready to install',
     'Оновлення v{v} готове до встановлення',

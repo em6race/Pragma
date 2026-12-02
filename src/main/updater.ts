@@ -38,8 +38,8 @@ export class UpdaterManager {
   private wire(): void {
     if (this.wired) return
     this.wired = true
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.autoDownload = false
+    autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.allowPrerelease = false
 
     autoUpdater.on('checking-for-update', () => {
@@ -92,6 +92,19 @@ export class UpdaterManager {
       this.log('update_check_fail', { msg, manual })
       if (manual) this.set({ state: 'error', error: msg })
       else if (this.cur.state === 'checking') this.set({ state: 'idle' })
+    }
+    return this.cur
+  }
+
+  async download(): Promise<UpdateStatus> {
+    if (this.cur.state !== 'available') return this.cur
+    this.set({ state: 'downloading', version: this.cur.version, percent: 0 })
+    try {
+      await autoUpdater.downloadUpdate()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      this.log('update_download_fail', { msg })
+      this.set({ state: 'error', version: this.cur.version, error: msg })
     }
     return this.cur
   }

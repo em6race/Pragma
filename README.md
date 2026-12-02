@@ -40,7 +40,7 @@
 
 ## Встановлення
 
-1. Перейдіть на сторінку **[Releases](https://github.com/em6race/Pragma/releases)** і завантажте **`Pragma Setup 3.2.0.exe`**.
+1. Перейдіть на сторінку **[Releases](https://github.com/em6race/Pragma/releases)** і завантажте **`Pragma-Setup-3.3.0.exe`**.
 2. Запустіть інсталятор (якщо Windows SmartScreen покаже попередження про непідписаний файл — натисніть **«Докладніше» → «Виконати в будь-якому разі»**).
 3. Пройдіть короткий майстер першого налаштування або відкрийте **Настройки** одразу в програмі.
 
@@ -102,4 +102,4 @@ npm test
 npm run dist
 ```
 
-Готовий Windows-інсталятор з’явиться у папці `release/Pragma Setup 3.2.0.exe`.
+Готовий Windows-інсталятор з’явиться у папці `release/Pragma-Setup-3.3.0.exe`.

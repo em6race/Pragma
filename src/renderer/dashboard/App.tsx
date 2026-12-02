@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Settings } from '@shared/types'
+import type { Settings, UpdateStatus } from '@shared/types'
 import { api, km, type InitialState } from '../lib/api'
 import { CaptureController } from '../lib/audio'
 import { useAsrFeed, useSettingsFeed, useSnapshot } from '../lib/hooks'
@@ -26,6 +26,7 @@ export function App() {
   const [sub, setSub] = useState<string | undefined>()
   const snap = useSnapshot(init?.snapshot ?? null)
   const [settings, setSettings] = useSettingsFeed(init?.settings ?? null)
+  const [upd, setUpd] = useState<UpdateStatus | null>(null)
   const asr = useAsrFeed(init?.asr ?? null)
   const capture = useRef(new CaptureController())
   const settingsRef = useRef<Settings | null>(null)
@@ -36,6 +37,8 @@ export function App() {
       setInit(s)
       setSettings(s.settings)
     })
+    void api.updater.status().then(setUpd).catch(() => {})
+    return km.onUpdater(setUpd)
   }, [setSettings])
 
   useEffect(() => {
@@ -121,6 +124,30 @@ export function App() {
         </div>
       </aside>
       <main className="main scroll">
+        {(upd?.state === 'available' || upd?.state === 'downloading' || upd?.state === 'downloaded') && (
+          <div
+            className={`banner small row between wrap ${upd.state === 'downloaded' ? 'ok' : ''}`}
+            style={{ gap: 10, marginBottom: 14 }}
+          >
+            <span>
+              {upd.state === 'available'
+                ? t('Доступно обновление v{v}', { v: upd.version ?? '' })
+                : upd.state === 'downloaded'
+                  ? t('Обновление v{v} готово к установке', { v: upd.version ?? '' })
+                  : t('Загружается обновление v{v}: {p}%…', { v: upd.version ?? '', p: upd.percent ?? 0 })}
+            </span>
+            {upd.state === 'available' && (
+              <button className="btn primary sm" onClick={() => void api.updater.download()}>
+                {t('Скачать обновление')}
+              </button>
+            )}
+            {upd.state === 'downloaded' && (
+              <button className="btn primary sm" onClick={() => void api.updater.install()}>
+                {t('Перезапустить и обновить')}
+              </button>
+            )}
+          </div>
+        )}
         {page === 'home' && <Home ctx={ctx} snap={snap} />}
         {page === 'live' && <Live ctx={ctx} snap={snap} />}
         {page === 'history' && <History />}

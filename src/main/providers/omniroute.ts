@@ -44,6 +44,17 @@ export function findNodeBinary(): string | null {
   return null
 }
 
+function findNpmCli(nodeBin: string | null): string | null {
+  const candidates = [
+    nodeBin && (nodeBin.includes('\\') || nodeBin.includes('/'))
+      ? join(dirname(nodeBin), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+      : '',
+    join(process.env.ProgramFiles ?? 'C:\\Program Files', 'nodejs', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(process.env.LOCALAPPDATA ?? '', 'Programs', 'nodejs', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  ].filter(Boolean)
+  return candidates.find((p) => existsSync(p)) ?? null
+}
+
 function findNpmCommand(nodeBin: string | null): string | null {
   if (process.platform === 'win32') {
     const candidates = [
@@ -156,8 +167,16 @@ export class OmniRouteManager {
       const pkgFile = join(this.installRoot, 'package.json')
       if (!existsSync(pkgFile)) writeFileSync(pkgFile, JSON.stringify({ name: 'pragma-omniroute', private: true }, null, 2))
       this.log('omniroute_install_start', { installRoot: this.installRoot })
-      if (process.platform === 'win32') {
-        await execAsync('cmd.exe', ['/d', '/s', '/c', `${npmCmd} install --no-audit --no-fund --loglevel=error --prefix "${this.installRoot}" omniroute`])
+      const npmCli = findNpmCli(nodeBin)
+      if (npmCli) {
+        await execAsync(nodeBin, [npmCli, 'install', '--no-audit', '--no-fund', '--loglevel=error', '--prefix', this.installRoot, 'omniroute'])
+      } else if (process.platform === 'win32') {
+        await execAsync('cmd.exe', [
+          '/d',
+          '/s',
+          '/c',
+          `"\"${npmCmd}\" install --no-audit --no-fund --loglevel=error --prefix \"${this.installRoot}\" omniroute"`
+        ])
       } else {
         await execAsync(npmCmd, ['install', '--no-audit', '--no-fund', '--loglevel=error', '--prefix', this.installRoot, 'omniroute'])
       }

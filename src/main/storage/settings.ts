@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
     panic: 'Control+Alt+Backspace'
   },
   history: true,
-  budget: { perSessionUsd: null, perDayUsd: null, requestsPerMinute: 20, maxConcurrent: 2 },
+  budget: { perSessionUsd: null, perDayUsd: null, requestsPerMinute: 60, maxConcurrent: 2 },
   pricing: {},
   roles: {},
   activeProfileId: 'default',

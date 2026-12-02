@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { AnswerEvent, KnowledgeDoc, Profile, QuestionEvent, ResumableSession, SessionSummary, Source, TranscriptSegment } from '@shared/types'
+import type { AnswerEvent, KnowledgeDoc, Lang, Profile, QuestionEvent, ResumableSession, SessionSummary, Source, TranscriptSegment } from '@shared/types'
 import type { Chunk } from '../context/retrieval'
 
 const MIGRATIONS: string[] = [
@@ -31,7 +31,9 @@ const MIGRATIONS: string[] = [
    ALTER TABLE profiles ADD COLUMN custom_prompt TEXT NOT NULL DEFAULT '';
    ALTER TABLE knowledge_chunks ADD COLUMN file_path TEXT NOT NULL DEFAULT '';
    ALTER TABLE knowledge_chunks ADD COLUMN line_start INTEGER NOT NULL DEFAULT 0;
-   ALTER TABLE knowledge_chunks ADD COLUMN line_end INTEGER NOT NULL DEFAULT 0;`
+   ALTER TABLE knowledge_chunks ADD COLUMN line_end INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE profiles ADD COLUMN answer_lang TEXT NOT NULL DEFAULT '';
+   ALTER TABLE profiles ADD COLUMN speech_lang TEXT NOT NULL DEFAULT '';`
 ]
 
 type Row = Record<string, unknown>
@@ -246,14 +248,27 @@ export class Db {
       notes: String(r.notes ?? ''),
       projectDir: String(r.project_dir ?? ''),
       bilingualUa: r.bilingual_ua == null ? true : Boolean(r.bilingual_ua),
-      customPrompt: String(r.custom_prompt ?? '')
+      customPrompt: String(r.custom_prompt ?? ''),
+      answerLang: r.answer_lang ? (String(r.answer_lang) as 'auto' | Lang) : undefined,
+      speechLang: r.speech_lang ? (String(r.speech_lang) as 'auto' | Lang) : undefined
     }))
   }
 
   upsertProfile(p: Profile): void {
     this.sql
-      .prepare('INSERT OR REPLACE INTO profiles(id, name, preset, style, notes, project_dir, bilingual_ua, custom_prompt) VALUES (?,?,?,?,?,?,?,?)')
-      .run(p.id, p.name, p.preset, p.style, p.notes, p.projectDir ?? '', p.bilingualUa === false ? 0 : 1, p.customPrompt ?? '')
+      .prepare('INSERT OR REPLACE INTO profiles(id, name, preset, style, notes, project_dir, bilingual_ua, custom_prompt, answer_lang, speech_lang) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(
+        p.id,
+        p.name,
+        p.preset,
+        p.style,
+        p.notes,
+        p.projectDir ?? '',
+        p.bilingualUa === false ? 0 : 1,
+        p.customPrompt ?? '',
+        p.answerLang ?? '',
+        p.speechLang ?? ''
+      )
   }
 
   deleteProfile(id: string): void {

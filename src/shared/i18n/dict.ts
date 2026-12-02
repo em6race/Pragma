@@ -981,6 +981,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   ],
   'Режим / предмет': ['Mode / subject', 'Режим / предмет', '模式 / 科目'],
   'Стиль подачи': ['Delivery style', 'Стиль подачі', '表达风格'],
+  'Язык ментора (распознавание речи)': [
+    'Mentor language (speech recognition)',
+    'Мова ментора (розпізнавання мови)',
+    '导师语言（语音识别）'
+  ],
   'Заметки о себе и проектах (попадают в контекст как факты, которые вы подтверждаете)': [
     'Notes about you and your projects (added to context as facts you confirm)',
     'Нотатки про себе й проєкти (потрапляють у контекст як факти, які ви підтверджуєте)',

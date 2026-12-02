@@ -4,6 +4,7 @@ import type { KnowledgeDoc, Profile } from '@shared/types'
 import { api } from '../lib/api'
 import { useAsync } from '../lib/hooks'
 import type { Ctx } from './App'
+import { AsrLangOptions } from './settings/AudioTab'
 import { ErrorText, Toggle } from './ui'
 
 export const PRESET_LABEL: Record<Profile['preset'], string> = {
@@ -127,7 +128,9 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
                 preset: 'defense_code',
                 style: 'natural',
                 notes: '',
-                bilingualUa: true
+                bilingualUa: true,
+                answerLang: ctx.settings.answerLang,
+                speechLang: ctx.settings.asr.language
               })
               await ctx.patch({ activeProfileId: p.id })
               reload()
@@ -165,8 +168,32 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
             </select>
           </label>
           <label className="field">
+            <span>{t('Язык ментора (распознавание речи)')}</span>
+            <select
+              className="input"
+              value={draft.speechLang ?? ctx.settings.asr.language}
+              onChange={async (e) => {
+                const next = { ...draft, speechLang: e.target.value as Profile['speechLang'] }
+                setDraft(next)
+                await api.profiles.upsert(next)
+                reload()
+              }}
+            >
+              <AsrLangOptions />
+            </select>
+          </label>
+          <label className="field">
             <span>{t('Язык ответов')}</span>
-            <select className="input" value={ctx.settings.answerLang} onChange={(e) => void ctx.patch({ answerLang: e.target.value as 'auto' })}>
+            <select
+              className="input"
+              value={draft.answerLang ?? ctx.settings.answerLang}
+              onChange={async (e) => {
+                const next = { ...draft, answerLang: e.target.value as Profile['answerLang'] }
+                setDraft(next)
+                await api.profiles.upsert(next)
+                reload()
+              }}
+            >
               <option value="auto">{t('Как в вопросе')}</option>
               <option value="ru">{t('Русский')}</option>
               <option value="uk">{t('Українська')}</option>

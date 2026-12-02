@@ -238,7 +238,21 @@ function updateLlmStatus(): void {
   emit()
 }
 
+function syncProfileLanguages(p: Profile | undefined): boolean {
+  if (!p) return false
+  const patch: DeepPartial<Settings> = {}
+  const st = s()
+  if (p.answerLang && p.answerLang !== st.answerLang) patch.answerLang = p.answerLang
+  if (p.speechLang && p.speechLang !== st.asr.language) patch.asr = { language: p.speechLang }
+  if (!Object.keys(patch).length) return false
+  settings.patch(patch)
+  return true
+}
+
 function applySettings(prev: Settings | null): void {
+  if (prev && prev.activeProfileId !== s().activeProfileId) {
+    syncProfileLanguages(db.listProfiles().find((p) => p.id === s().activeProfileId))
+  }
   const st = s()
   setLang(st.uiLang)
   if (prev && prev.uiLang !== st.uiLang) {
@@ -888,6 +902,11 @@ function registerIpc(): void {
   handle('km:profiles:upsert', (p: Profile) => {
     const saved = { ...p, id: p.id || randomUUID().slice(0, 8) }
     db.upsertProfile(saved)
+    if (saved.id === s().activeProfileId && syncProfileLanguages(saved)) {
+      asr.setConfig(asrConfig())
+      sessionMgr.settingsChanged()
+      broadcast('km:settings', s())
+    }
     sessionMgr.reloadKnowledge()
     return saved
   })

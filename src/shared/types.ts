@@ -205,6 +205,8 @@ export interface Profile {
   projectDir?: string
   bilingualUa?: boolean
   customPrompt?: string
+  answerLang?: 'auto' | Lang
+  speechLang?: 'auto' | Lang
 }
 
 export interface KnowledgeDoc {

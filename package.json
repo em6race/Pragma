@@ -70,6 +70,10 @@
       {
         "from": "resources/silero_vad.onnx",
         "to": "silero_vad.onnx"
+      },
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
       }
     ],
     "win": {

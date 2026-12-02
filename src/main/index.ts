@@ -1273,7 +1273,9 @@ app.whenReady().then(() => {
   telegramBridge.refresh()
   if (interrupted) sessionMgr.snap.notice = t('Прошлая сессия завершилась аварийно — её транскрипт сохранён в «Истории».')
 
-  const icon = nativeImage.createFromBuffer(appIcon(64))
+  const iconPath = app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'resources/icon.png')
+  const loadedIcon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
+  const icon = loadedIcon.isEmpty() ? nativeImage.createFromBuffer(appIcon(64)) : loadedIcon
   ensureTray(icon)
   dashboard = makeDashboard()
   dashboard.setIcon(icon)

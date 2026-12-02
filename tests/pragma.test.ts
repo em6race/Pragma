@@ -5,10 +5,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BudgetManager } from '../src/main/budget/budget'
 import { htmlToText, scanProjectDir } from '../src/main/context/importers'
 import { buildPrompt, detectLang } from '../src/main/context/prompt'
-import { Bm25Index, extractCodeSlice, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
+import { Bm25Index, extractCodeSlice, extractFunctionBlock, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { fromHttp } from '../src/main/providers/errors'
-import { classify } from '../src/main/session/detector'
+import { classify, isFunctionWalkRequest } from '../src/main/session/detector'
 import { SessionManager, type ResolvedTarget } from '../src/main/session/manager'
 import { Db } from '../src/main/storage/db'
 import { DEFAULT_SETTINGS, deepMerge } from '../src/main/storage/settings'
@@ -772,5 +772,13 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(b3?.startsBlock).toBe(true)
     expect(b3?.startLine).toBe(10)
     expect(b3?.endLine).toBe(13)
+
+    expect(isFunctionWalkRequest('Pozri sa tuto na tú funkciu metriky')).toBe(true)
+    expect(classify('Pozri sa tuto na tú funkciu').kind).toBe('screen_reference')
+    const fnOnly = extractFunctionBlock(codeChunks, 'Vysvetli funkciu metriky', '', 1, 40)
+    expect(fnOnly?.blockTitle).toBe('metriky')
+    expect(fnOnly?.startLine).toBe(10)
+    expect(fnOnly?.stopLine).toBe(13)
+    expect(fnOnly?.endLine).toBe(13)
   })
 })

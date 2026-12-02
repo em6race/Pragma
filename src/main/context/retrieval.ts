@@ -91,6 +91,7 @@ export interface CodeSliceResult {
   startLine: number
   endLine: number
   totalLines: number
+  stopLine: number
   blockTitle: string
   blockIndex: number
   totalBlocks: number
@@ -221,6 +222,7 @@ export function extractCodeSlice(
     startLine: from,
     endLine: to,
     totalLines,
+    stopLine: totalLines,
     blockTitle: block.label,
     blockIndex: idx + 1,
     totalBlocks: blocks.length,
@@ -236,6 +238,112 @@ export function extractCodeSlice(
       section: `${docName} · ${block.label} L${from}-${to}`,
       text: sliceLines.join('\n'),
       filePath: docChunks[0].filePath,
+      lineStart: from,
+      lineEnd: to
+    }
+  }
+}
+
+/** Finds a specific named function/block mentioned in the query or visible screen text and returns only that function's lines. */
+export function extractFunctionBlock(
+  allChunks: Chunk[],
+  query: string,
+  contextHint = '',
+  startLine = 1,
+  windowLines = 40,
+  preferredDocId?: string
+): CodeSliceResult | null {
+  const codeChunks = allChunks.filter((c) => c.kind === 'code')
+  if (!codeChunks.length) return null
+
+  const byDoc = new Map<string, Chunk[]>()
+  for (const ch of codeChunks) {
+    if (preferredDocId && ch.documentId !== preferredDocId) continue
+    const arr = byDoc.get(ch.documentId) ?? []
+    arr.push(ch)
+    byDoc.set(ch.documentId, arr)
+  }
+
+  const qTokens = new Set((query.toLowerCase().match(/[a-z_][a-z0-9_-]{2,}/g) ?? []))
+  const hintTokens = new Set((contextHint.toLowerCase().match(/[a-z_][a-z0-9_-]{2,}/g) ?? []))
+  const qLow = `${query} ${contextHint}`.toLowerCase()
+
+  let best: {
+    docId: string
+    docChunks: Chunk[]
+    byLine: Map<number, string>
+    blocks: ReturnType<typeof splitIntoCodeBlocks>
+    idx: number
+    totalLines: number
+    score: number
+  } | null = null
+
+  for (const [docId, rawDocChunks] of byDoc) {
+    const docChunks = [...rawDocChunks].sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
+    const byLine = new Map<number, string>()
+    for (const ch of docChunks) {
+      for (const raw of ch.text.split('\n')) {
+        const m = /^(\d+):\s?(.*)$/.exec(raw)
+        if (!m) continue
+        const ln = Number(m[1])
+        if (!byLine.has(ln)) byLine.set(ln, m[2])
+      }
+    }
+    const nonEmptyNums = [...byLine.keys()].filter((ln) => (byLine.get(ln) ?? '').trim() !== '').sort((a, b) => a - b)
+    if (!nonEmptyNums.length) continue
+    const totalLines = nonEmptyNums[nonEmptyNums.length - 1]
+    const blocks = splitIntoCodeBlocks(nonEmptyNums, byLine, Math.max(windowLines * 2, 80))
+    const docName = (docChunks[0].filePath || docChunks[0].docName).toLowerCase()
+    const base = docName.split('/').pop() ?? ''
+    const stem = base.replace(/\.[^.]+$/, '')
+    const docBonus = (base && qLow.includes(base)) || (stem.length >= 4 && qLow.includes(stem)) ? 5 : 0
+
+    for (let idx = 0; idx < blocks.length; idx++) {
+      const lbl = blocks[idx].label.replace(/\(\)$/, '').toLowerCase()
+      if (!lbl || lbl === 'start / header' || lbl.length < 3) continue
+      let score = 0
+      if (qTokens.has(lbl)) score += 20
+      else if (hintTokens.has(lbl)) score += 10
+      if (score === 0) continue
+      score += docBonus
+      if (!best || score > best.score) {
+        best = { docId, docChunks, byLine, blocks, idx, totalLines, score }
+      }
+    }
+  }
+
+  if (!best) return null
+  const block = best.blocks[best.idx]
+  const fromFloor = Math.max(block.startLine, startLine)
+  const remainingInBlock = block.lines.filter((ln) => ln >= fromFloor)
+  if (!remainingInBlock.length) return null
+  const picked = remainingInBlock.slice(0, windowLines)
+  const from = picked[0]
+  const to = picked[picked.length - 1]
+  const sliceLines = picked.map((ln) => `${ln}: ${best.byLine.get(ln) ?? ''}`)
+  const docName = best.docChunks[0].filePath || best.docChunks[0].docName
+  return {
+    docId: best.docId,
+    docName,
+    startLine: from,
+    endLine: to,
+    totalLines: best.totalLines,
+    stopLine: block.endLine,
+    blockTitle: block.label,
+    blockIndex: 1,
+    totalBlocks: 1,
+    blockStartLine: block.startLine,
+    blockEndLine: block.endLine,
+    startsBlock: from === block.startLine,
+    endsBlock: to === block.endLine,
+    chunk: {
+      id: `${best.docId}:fn:${from}-${to}`,
+      documentId: best.docId,
+      docName,
+      kind: 'code',
+      section: `${docName} · ${block.label} L${from}-${to}`,
+      text: sliceLines.join('\n'),
+      filePath: best.docChunks[0].filePath,
       lineStart: from,
       lineEnd: to
     }

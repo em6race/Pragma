@@ -19,14 +19,14 @@ import type {
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
 import { buildPrompt } from '../context/prompt'
-import { Bm25Index, extractCodeSlice, retrieveKnowledge, type Chunk } from '../context/retrieval'
+import { Bm25Index, extractCodeSlice, extractFunctionBlock, retrieveKnowledge, type Chunk } from '../context/retrieval'
 import type { ProviderAdapter } from '../providers/adapter'
 import { appError, ProviderError, toAppError } from '../providers/errors'
 import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision, type Joins } from './coordinator'
-import { classify, isNextCodePartRequest, isWholeCodeRequest } from './detector'
+import { classify, isFunctionWalkRequest, isNextCodePartRequest, isWholeCodeRequest } from './detector'
 import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
@@ -472,10 +472,11 @@ export class SessionManager {
   /** Advance chunked whole-code walkthrough to the next sequential slice of lines. */
   nextCodeWalkPart(): void {
     const cur = this.snap.walkProgress
-    if (!this.coord || !cur || cur.endLine >= cur.totalLines) return
+    const cap = cur?.stopLine ?? cur?.totalLines ?? 0
+    if (!this.coord || !cur || cur.endLine >= cap) return
     this.cancelPress()
     const nextStart = cur.endLine + 1
-    const nextEnd = Math.min(cur.totalLines, nextStart + 44)
+    const nextEnd = Math.min(cap, nextStart + 39)
     this.nextWalkTarget = { docId: cur.docId, startLine: nextStart }
     const dec = this.coord.manual('manual', `${cur.docName} L${nextStart}–${nextEnd}`)
     if (dec.type !== 'new' && dec.type !== 'revise') return
@@ -554,14 +555,24 @@ export class SessionManager {
         const tail = dec.type === 'revise' && !!dec.tail && dec.question.questionId === this.requestedId
         if (tail) this.requestedId = null
         const auto = via === 'manual' || s.autoAnswer || tail
-        const walkReq = isWholeCodeRequest(dec.question.text) || (!!this.snap.walkProgress && this.snap.walkProgress.endLine < this.snap.walkProgress.totalLines && isNextCodePartRequest(dec.question.text))
+        const walkReq =
+          isWholeCodeRequest(dec.question.text) ||
+          isFunctionWalkRequest(dec.question.text) ||
+          (!!this.snap.walkProgress &&
+            this.snap.walkProgress.endLine < (this.snap.walkProgress.stopLine ?? this.snap.walkProgress.totalLines) &&
+            isNextCodePartRequest(dec.question.text))
         if (auto) this.generate(dec.question, walkReq ? ['say'] : ['say', 'points'])
         else this.snap.state = 'question_confirmed'
         break
       }
       case 'reanswer': {
         this.requestedId = dec.question.questionId
-        const walkReq = isWholeCodeRequest(dec.question.text) || (!!this.snap.walkProgress && this.snap.walkProgress.endLine < this.snap.walkProgress.totalLines && isNextCodePartRequest(dec.question.text))
+        const walkReq =
+          isWholeCodeRequest(dec.question.text) ||
+          isFunctionWalkRequest(dec.question.text) ||
+          (!!this.snap.walkProgress &&
+            this.snap.walkProgress.endLine < (this.snap.walkProgress.stopLine ?? this.snap.walkProgress.totalLines) &&
+            isNextCodePartRequest(dec.question.text))
         this.generate(dec.question, walkReq ? ['say'] : ['say', 'points'])
         break
       }
@@ -739,10 +750,11 @@ export class SessionManager {
     const walkCont = Boolean(
       !explicitWalk &&
         this.snap.walkProgress &&
-        this.snap.walkProgress.endLine < this.snap.walkProgress.totalLines &&
+        this.snap.walkProgress.endLine < (this.snap.walkProgress.stopLine ?? this.snap.walkProgress.totalLines) &&
         isNextCodePartRequest(q.text)
     )
-    const wholeCode = isWholeCodeRequest(q.text) || walkCont || Boolean(explicitWalk)
+    const wholeReq = isWholeCodeRequest(q.text) || walkCont || Boolean(explicitWalk)
+    const fnReq = !wholeReq && isFunctionWalkRequest(q.text)
     const contextHint = [resolvedScreen?.ocrText ?? '', ...recentTranscript.slice(-4).map((t) => t.text)].join(' ').trim()
     let knowledge: Chunk[] = []
     let codeWalk: {
@@ -750,6 +762,7 @@ export class SessionManager {
       startLine: number
       endLine: number
       totalLines: number
+      stopLine?: number
       blockTitle?: string
       blockIndex?: number
       totalBlocks?: number
@@ -757,17 +770,22 @@ export class SessionManager {
       blockEndLine?: number
       startsBlock?: boolean
     } | null = null
-    if (wholeCode && this.index) {
+    if ((wholeReq || fnReq) && this.index) {
       const startAt = explicitWalk?.startLine ?? (walkCont ? this.snap.walkProgress!.endLine + 1 : 1)
       const docId = explicitWalk?.docId ?? (walkCont ? this.snap.walkProgress!.docId : undefined)
-      const slice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 40, docId)
+      const prevStop = walkCont ? this.snap.walkProgress?.stopLine : undefined
+      const slice = wholeReq
+        ? extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 40, docId)
+        : extractFunctionBlock(this.allChunks, q.text, contextHint, 1, 40)
       if (slice) {
+        const stopLine = prevStop ?? slice.stopLine
         knowledge = [slice.chunk]
         codeWalk = {
           docName: slice.docName,
           startLine: slice.startLine,
           endLine: slice.endLine,
           totalLines: slice.totalLines,
+          stopLine,
           blockTitle: slice.blockTitle,
           blockIndex: slice.blockIndex,
           totalBlocks: slice.totalBlocks,
@@ -780,7 +798,7 @@ export class SessionManager {
           this.d.emit()
         }
       } else {
-        knowledge = retrieveKnowledge(this.index, this.allChunks, q.text, 16, true, contextHint)
+        knowledge = retrieveKnowledge(this.index, this.allChunks, q.text, wholeReq ? 16 : 6, wholeReq, contextHint)
         if (kind === 'say') this.snap.walkProgress = null
       }
     } else {
@@ -790,6 +808,7 @@ export class SessionManager {
         this.d.emit()
       }
     }
+    const wholeCode = Boolean(codeWalk || wholeReq)
     const buildSlicePrompt = (sliceKnowledge: Chunk[], walkMeta: typeof codeWalk, withScreen: boolean) =>
       buildPrompt({
         question: q.text,
@@ -921,17 +940,26 @@ export class SessionManager {
           return
         }
 
-        // Auto-continue next 40-line slice: keep same bullet list without separator when inside same function, insert divider only on new function.
-        if (kind === 'say' && codeWalk && codeWalk.endLine < codeWalk.totalLines && this.index && !ctrl.signal.aborted && this.board.isActive(q.questionId, q.revision)) {
+        // Auto-continue next 40-line slice up to stopLine (full function or EOF): keep same list mid-function, divider only on new function.
+        if (
+          kind === 'say' &&
+          codeWalk &&
+          codeWalk.endLine < (codeWalk.stopLine ?? codeWalk.totalLines) &&
+          this.index &&
+          !ctrl.signal.aborted &&
+          this.board.isActive(q.questionId, q.revision)
+        ) {
           const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 40, this.snap.walkProgress?.docId)
-          if (nextSlice) {
+          if (nextSlice && nextSlice.startLine <= (codeWalk.stopLine ?? codeWalk.totalLines)) {
             prefixText = combined.trimEnd() + (nextSlice.startsBlock ? '\n\n---\n\n' : '\n')
             publish({ ...ev, text: prefixText, status: 'streaming' })
+            const stopLine = codeWalk.stopLine ?? nextSlice.stopLine
             codeWalk = {
               docName: nextSlice.docName,
               startLine: nextSlice.startLine,
               endLine: nextSlice.endLine,
               totalLines: nextSlice.totalLines,
+              stopLine,
               blockTitle: nextSlice.blockTitle,
               blockIndex: nextSlice.blockIndex,
               totalBlocks: nextSlice.totalBlocks,

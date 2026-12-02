@@ -41,17 +41,25 @@ const CODING = [
 const WHOLE_CODE_RE =
   /(cel[ýúé]\s+(?:k[oó]d|skript|súbor|program)|všetok\s+k[oó]d|(?:po|pod|na)\s+blok\p{L}*|po\s+funkci\p{L}*|po\s+časti\p{L}*|blok\s+po\s+bloku|od\s+začiatku\s+do\s+konca|(?:p?r[ei][čc]h?[ií]t\p{L}*|prejd\p{L}*|pop[ií]š\p{L}*|vysvetl\p{L}*)\s+(?:\S+\s+){0,3}(?:k[oó]d\p{L}*|skript\p{L}*|s[uú]bor\p{L}*)|(?:ввесь|весь|цілий|целый)\s+(?:код|скрипт|файл)|по\s+блоках|по\s+функціях|построчно|по\s+рядках|whole\s+(?:code|script|file)|entire\s+(?:code|script|file)|line\s+by\s+line|walk\s+me\s+through\s+(?:the\s+)?(?:code|script))/u
 
+const FUNCTION_WALK_RE =
+  /(?:(?:t[úu]|t[aá]to|tento|pozri(?:te)?\s+sa\s+(?:tuto\s+)?na(?:\s+t[úu])?|prečítaj(?:te)?|rečitaj|vysvetli(?:te)?|popíš(?:te)?|čo\s+rob[ií])\s+(?:\S+\s+){0,2}(?:funkci[auú]|met[oó]d[au]|f[aá]z[au]|blok)|(?:поясни|поясніть|прочитай(?:те)?|розкажи|розкажіть|що\s+робить|что\s+делает|объясни(?:те)?)\s+(?:\S+\s+){0,2}(?:функці[юя]|функци[юя]|метод|блок|фаз[уа])|(?:explain|walk\s+(?:me\s+)?through|what\s+does|read)\s+(?:\S+\s+){0,2}(?:this\s+)?(?:function|method|block|phase))/u
+
 const SCREEN = [
   /\b(on (the|my|your) screen|i('m| am) sharing|this code|look at (this|the code)|in this snippet|what does this (code|function) do|read (the )?(whole|entire) code|walk me through (the )?(whole |entire )?code)\b/,
   /(на экране|я расшарил|посмотрите на (код|экран)|этот код|в этом фрагменте|что делает (этот|эта) |(прочитай|прочти|объясни|разбери) (мне )?(весь|всю|целый) (код|скрипт|файл|программу))/,
   /(на екрані|подивіться на (код|екран)|цей код|у цьому фрагменті|що робить (цей|ця) |(прочитай|поясни|розбери) (мені )?(ввесь|весь|цілий) (код|скрипт|файл|програму))/u,
   /(na obrazovke|zdieľam obrazovku|tento k[oó]d|pozrite sa na (k[oó]d|obrazovku)|čo rob[ií] (tento|táto|toto) )/u,
   WHOLE_CODE_RE,
+  FUNCTION_WALK_RE,
   /(?:(?<!\p{L})(?:line|lines|rows?|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})\s*(?:#|№|č\.?|no\.?)?\s*\d+(?!\p{L})|(?<!\p{L})\d+\s*(?:[-–.]?\s*(?:му|го|й)\s*)?(?:line|riad\p{L}{1,4}|ř[aá]d\p{L}{1,4}|rad(?:ek|ku|ky|ok|kom|och)|ряд\p{L}{1,4}|стро[кчц]\p{L}{1,3})(?!\p{L})|(?<![\p{L}\d])[Ll]\d{1,5}(?!\p{L}))/u
 ]
 
 export function isWholeCodeRequest(raw: string): boolean {
   return WHOLE_CODE_RE.test(normalize(raw))
+}
+
+export function isFunctionWalkRequest(raw: string): boolean {
+  return FUNCTION_WALK_RE.test(normalize(raw))
 }
 
 export function isNextCodePartRequest(raw: string): boolean {

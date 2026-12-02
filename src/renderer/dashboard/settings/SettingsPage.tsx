@@ -182,6 +182,12 @@ function TelegramTab({ ctx }: { ctx: Ctx }) {
 
 function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   const o = ctx.settings.overlay
+  const [confirmScreenOff, setConfirmScreenOff] = useState(false)
+  useEffect(() => {
+    if (!confirmScreenOff) return
+    const id = setTimeout(() => setConfirmScreenOff(false), 5000)
+    return () => clearTimeout(id)
+  }, [confirmScreenOff])
   return (
     <div className="col" style={{ gap: 16 }}>
       <Section
@@ -319,12 +325,38 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           label={t('Показывать краткий перевод / подсказку для себя (🇺🇦)')}
           hint={t('В конце короткого ответа модель добавит строку 🇺🇦 с сутью на украинском, даже если отвечать нужно на словацком или английском.')}
         />
-        <Toggle
-          on={ctx.settings.screenAwareDefense}
-          onChange={(v) => void ctx.patch(v ? { screenAwareDefense: true, consent: { screen: true } } : { screenAwareDefense: false })}
-          label={t('Прикреплять снимок экрана к голосовым вопросам автоматически')}
-          hint={t('Рекомендуется включать только если защита полностью завязана на слайды/IDE; иначе используйте «Голос + экран».')}
-        />
+        <div className="col" style={{ gap: 8 }}>
+          <Toggle
+            on={ctx.settings.screenAwareDefense}
+            onChange={(v) => {
+              if (v) {
+                setConfirmScreenOff(false)
+                void ctx.patch({ screenAwareDefense: true, consent: { screen: true } })
+              } else {
+                setConfirmScreenOff(true)
+              }
+            }}
+            label={t('Прикреплять снимок экрана к голосовым вопросам автоматически')}
+            hint={t('Включено по умолчанию: модель видит экран и сверяет код с документами. Для отключения нужно подтверждение.')}
+          />
+          {confirmScreenOff && ctx.settings.screenAwareDefense && (
+            <div className="banner warn small row wrap" role="alert" style={{ gap: 8 }}>
+              <span className="grow">{t('Без автоскриншота вопросы о коде без номера строки не увидят экран. Отключить?')}</span>
+              <button
+                className="btn danger sm"
+                onClick={() => {
+                  setConfirmScreenOff(false)
+                  void ctx.patch({ screenAwareDefense: false })
+                }}
+              >
+                {t('Да, отключить')}
+              </button>
+              <button className="btn sm ghost" onClick={() => setConfirmScreenOff(false)}>
+                {t('Отмена')}
+              </button>
+            </div>
+          )}
+        </div>
       </Section>
 
       <Section title={t('Окно и трей')}>
@@ -374,6 +406,35 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
       </div>
       {recError && <div className="banner warn small">{recError}</div>}
       {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
+      {!isMac && (
+        <div className="row wrap small" style={{ gap: 8 }}>
+          <span className="muted">{t('Клавиши прокрутки подсказок:')}</span>
+          <button
+            className={`chip ${ctx.settings.shortcuts.scrollUp === 'Control+Alt+Up' ? 'accent' : ''}`}
+            onClick={async () => {
+              setRecError(null)
+              const r1 = await api.setShortcut('scrollUp', 'Control+Alt+Up')
+              if (!r1.ok) return setRecError(shortcutProblem('Control+Alt+Up', r1))
+              const r2 = await api.setShortcut('scrollDown', 'Control+Alt+Down')
+              if (!r2.ok) setRecError(shortcutProblem('Control+Alt+Down', r2))
+            }}
+          >
+            Ctrl+Alt+↑ / ↓
+          </button>
+          <button
+            className={`chip ${ctx.settings.shortcuts.scrollUp === 'Control+Alt+PageUp' ? 'accent' : ''}`}
+            onClick={async () => {
+              setRecError(null)
+              const r1 = await api.setShortcut('scrollUp', 'Control+Alt+PageUp')
+              if (!r1.ok) return setRecError(shortcutProblem('Control+Alt+PageUp', r1))
+              const r2 = await api.setShortcut('scrollDown', 'Control+Alt+PageDown')
+              if (!r2.ok) setRecError(shortcutProblem('Control+Alt+PageDown', r2))
+            }}
+          >
+            Ctrl+Alt+PgUp / PgDn
+          </button>
+        </div>
+      )}
       <div className="col" style={{ gap: 6 }}>
         {(Object.keys(SHORTCUT_LABEL) as ShortcutAction[]).map((a) => (
           <div key={a} className="row">

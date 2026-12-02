@@ -247,6 +247,9 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
             </button>
           </div>
           {indexInfo && <div className="small muted" role="status" aria-live="polite">{indexInfo}</div>}
+          <div className="banner warn small">
+            {t('Совет для защиты: держите в профиле только 1 папку нужного задания (или имя файла открытым на экране), чтобы модель не путала похожие скрипты.')}
+          </div>
         </div>
         <Toggle
           on={draft.bilingualUa ?? ctx.settings.bilingualUaHint}

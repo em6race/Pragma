@@ -265,7 +265,7 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
           on={a.captureMic}
           onChange={(v) => void ctx.patch({ audio: { captureMic: v } })}
           label={t('Мой микрофон')}
-          hint={t('Ваша речь — источник «user»')}
+          hint={t('Включайте в наушниках в режиме «Интервью / звонок» — ваши ответы попадут в контекст без ложных подсказок на ваш голос.')}
         />
         <select className="input" value={a.micDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { micDeviceId: e.target.value || null } })}>
           <option value="">{t('Системный по умолчанию')}</option>

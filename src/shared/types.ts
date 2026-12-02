@@ -343,6 +343,7 @@ export interface CodeWalkProgress {
   startLine: number
   endLine: number
   totalLines: number
+  stopLine?: number
   blockTitle?: string
   blockIndex?: number
   totalBlocks?: number

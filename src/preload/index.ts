@@ -22,6 +22,7 @@ const api = {
   onSnapshot: on('km:snapshot'),
   onSettings: on('km:settings'),
   onAsr: on('km:asr'),
+  onOmniRoute: on('km:omniroute'),
   onCapture: on('km:capture'),
   onSystemAudio: on('km:system-audio'),
   onScroll: on('km:scroll'),

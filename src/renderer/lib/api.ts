@@ -9,6 +9,7 @@ import type {
   DiagReport,
   KnowledgeDoc,
   ModelInfo,
+  OmniRouteStatus,
   OutgoingPreview,
   Profile,
   ProviderConfig,
@@ -33,6 +34,7 @@ interface Bridge {
   onSnapshot(cb: (s: AppSnapshot) => void): () => void
   onSettings(cb: (s: Settings) => void): () => void
   onAsr(cb: (s: AsrStatus) => void): () => void
+  onOmniRoute(cb: (st: OmniRouteStatus) => void): () => void
   onCapture(cb: (m: CaptureMsg) => void): () => void
   onSystemAudio(cb: (m: SystemAudioMessage) => void): () => void
   onScroll(cb: (dir: number) => void): () => void
@@ -101,6 +103,12 @@ export const api = {
     remove: (id: string) => call<void>('km:providers:remove', id),
     models: (id: string, refresh = false) => call<ModelInfo[]>('km:providers:models', id, refresh),
     test: (id: string, model: string | null) => call<ProviderTestReport>('km:providers:test', id, model)
+  },
+  omniroute: {
+    status: () => call<OmniRouteStatus>('km:omniroute:status'),
+    connect: () => call<{ status: OmniRouteStatus; provider: ProviderConfig; modelsCount: number }>('km:omniroute:connect'),
+    stop: () => call<OmniRouteStatus>('km:omniroute:stop'),
+    openDashboard: () => call<void>('km:omniroute:openDashboard')
   },
   session: {
     start: (mode: SessionMode) => call<string>('km:session:start', mode),

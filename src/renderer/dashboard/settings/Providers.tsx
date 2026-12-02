@@ -1,8 +1,8 @@
 import { t, tk } from '@shared/i18n'
 import { pickBestModel } from '@shared/models'
 import { useEffect, useState } from 'react'
-import type { ModelInfo, ModelRole, ProviderConfig, ProviderPreset } from '@shared/types'
-import { api, isMac, type PresetInfo, type ProviderTestReport } from '../../lib/api'
+import type { ModelInfo, ModelRole, OmniRouteStatus, ProviderConfig, ProviderPreset } from '@shared/types'
+import { api, isMac, km, type PresetInfo, type ProviderTestReport } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import type { Ctx } from '../App'
 import { ErrorText, Toggle } from '../ui'
@@ -259,6 +259,92 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
   )
 }
 
+function OmniRouteCard({ ctx, onProvidersChanged }: { ctx: Ctx; onProvidersChanged: () => void }) {
+  const [st, setSt] = useState<OmniRouteStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [info, setInfo] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    void api.omniroute.status().then(setSt).catch(() => {})
+    return km.onOmniRoute((next) => setSt(next))
+  }, [])
+
+  const connect = async () => {
+    setBusy(true)
+    setErr(null)
+    setInfo(null)
+    try {
+      const r = await api.omniroute.connect()
+      setSt(r.status)
+      onProvidersChanged()
+      setInfo(t('OmniRoute запущен и подключён как запасной провайдер ({url}). Добавьте в его панели бесплатные/платные аккаунты.', { url: r.status.baseUrl }))
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const stop = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      setSt(await api.omniroute.stop())
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const autoStart = !!ctx.settings.omniroute?.autoStart
+  const badgeText = st?.installing
+    ? t('Установка OmniRoute…')
+    : st?.starting
+      ? t('Запуск OmniRoute…')
+      : st?.running
+        ? t('Запущен · 127.0.0.1:{port}', { port: st.port })
+        : st?.installed
+          ? t('Установлен · остановлен')
+          : t('Не установлен')
+
+  return (
+    <section className="card col" style={{ gap: 10 }}>
+      <div className="row between wrap" style={{ gap: 8 }}>
+        <b>{t('OmniRoute — локальный роутер моделей')}</b>
+        <span className={`chip ${st?.running ? 'accent' : ''}`}>{badgeText}</span>
+      </div>
+      <div className="small muted">
+        {t('Авто-ротация бесплатных и платных провайдеров. Устанавливается в папку данных Pragma и автоматически выключается при закрытии приложения.')}
+      </div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {!st?.running ? (
+          <button className="btn primary sm" disabled={busy || !!st?.installing || !!st?.starting} onClick={() => void connect()}>
+            {st?.installing ? t('Установка OmniRoute…') : st?.starting || busy ? t('Запуск OmniRoute…') : t('Подключить и запустить OmniRoute')}
+          </button>
+        ) : (
+          <>
+            <button className="btn primary sm" disabled={busy} onClick={() => void api.omniroute.openDashboard()}>
+              {t('Открыть панель (ключи / OAuth)')}
+            </button>
+            <button className="btn danger sm" disabled={busy} onClick={() => void stop()}>
+              {t('Остановить')}
+            </button>
+          </>
+        )}
+      </div>
+      <Toggle
+        on={autoStart}
+        onChange={(v) => void ctx.patch({ omniroute: { autoStart: v, port: ctx.settings.omniroute?.port ?? 20128 } })}
+        label={t('Запускать OmniRoute вместе с Pragma и выключать при выходе')}
+      />
+      {(err || st?.error) && <div className="banner error small">{err ?? st?.error}</div>}
+      {info && <div className="banner ok small">{info}</div>}
+    </section>
+  )
+}
+
 export function ProvidersTab({ ctx }: { ctx: Ctx }) {
   const [providers, reload] = useAsync(() => api.providers.list(), [])
   const [editing, setEditing] = useState<ProviderConfig | 'new' | null>(null)
@@ -332,6 +418,7 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
 
   return (
     <div className="col" style={{ gap: 16 }}>
+      <OmniRouteCard ctx={ctx} onProvidersChanged={reload} />
       <section className="card col">
         <div className="row between">
           <h2>{t('Подключённые провайдеры')}</h2>

@@ -9,6 +9,7 @@ export const FAST_MODELS: Record<string, string[]> = {
     'google/gemma-4-26b-a4b-it:free',
     'google/gemma-4-31b-it:free'
   ],
+  omniroute: ['auto', 'gemini-flash-lite-latest', 'gpt-4.1-mini'],
   openai: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1'],
   anthropic: ['claude-3-5-haiku-latest', 'claude-sonnet-4-5'],
   mistral: ['mistral-small-latest', 'codestral-latest', 'mistral-large-latest'],
@@ -20,6 +21,7 @@ export const FAST_MODELS: Record<string, string[]> = {
 export const DEEP_MODELS: Record<string, string[]> = {
   gemini: ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-pro', 'gemini-2.0-flash'],
   openrouter: ['anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'openai/gpt-4.1', 'google/gemma-4-31b-it:free', 'openrouter/free'],
+  omniroute: ['auto', 'claude-sonnet-4', 'gpt-4.1'],
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o'],
   anthropic: ['claude-sonnet-4-5', 'claude-3-5-haiku-latest'],
   mistral: ['mistral-large-latest', 'codestral-latest', 'mistral-small-latest'],

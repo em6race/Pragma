@@ -72,6 +72,14 @@ export const PRESETS: Record<ProviderPreset, PresetInfo> = {
     keyUrl: 'https://openrouter.ai/keys',
     note: tk('Единый ключ к десяткам облачных моделей (Claude, GPT, Gemini, Llama).')
   },
+  omniroute: {
+    label: tk('OmniRoute (роутер)'),
+    protocol: 'openai',
+    baseUrl: 'http://127.0.0.1:20128/v1',
+    needsKey: false,
+    keyUrl: 'http://127.0.0.1:20128',
+    note: tk('Локальный мульти-провайдерный шлюз (авто-ротация бесплатных и платных моделей/подписок). Запускается и выключается вместе с Pragma.')
+  },
   mistral: {
     label: 'Mistral AI',
     protocol: 'openai',

@@ -1840,5 +1840,73 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Add a brief 1-sentence Ukrainian summary at the end when the question is in another language.',
     'Коротке пояснення суті українською в кінці відповіді, якщо питання іншою мовою.',
     '当问题为其他语言时，在回答末尾附上一句简短的乌克兰语要点。'
+  ],
+  'Локальный мульти-провайдерный шлюз (авто-ротация бесплатных и платных моделей/подписок). Запускается и выключается вместе с Pragma.': [
+    'Local multi-provider gateway (auto-rotates free and paid models/subscriptions). Starts and stops automatically with Pragma.',
+    'Локальний мульти-провайдерний шлюз (авто-ротація безкоштовних і платних моделей/підписок). Запускається й вимикається разом із Pragma.',
+    '本地多提供商网关（自动轮换免费与付费模型/订阅）。随 Pragma 自动启动并在退出时关闭。'
+  ],
+  'Для OmniRoute нужен Node.js (>=22) — установите с nodejs.org': [
+    'OmniRoute requires Node.js (>=22) — install it from nodejs.org',
+    'Для OmniRoute потрібен Node.js (>=22) — встановіть з nodejs.org',
+    'OmniRoute 需要 Node.js (>=22) — 请从 nodejs.org 安装'
+  ],
+  'Не найден npm для установки OmniRoute': [
+    'npm not found to install OmniRoute',
+    'Не знайдено npm для встановлення OmniRoute',
+    '未找到用于安装 OmniRoute 的 npm'
+  ],
+  'Пакет omniroute установился без точки входа': [
+    'omniroute package installed without CLI entrypoint',
+    'Пакет omniroute встановився без точки входу',
+    'omniroute 包安装后缺少 CLI 入口文件'
+  ],
+  'OmniRoute не установлен': ['OmniRoute is not installed', 'OmniRoute не встановлено', 'OmniRoute 未安装'],
+  'OmniRoute завершился при запуске (код {code})': [
+    'OmniRoute exited during startup (code {code})',
+    'OmniRoute завершився під час запуску (код {code})',
+    'OmniRoute 启动时退出（代码 {code}）'
+  ],
+  'OmniRoute не ответил на порту {port} за 45 сек': [
+    'OmniRoute did not respond on port {port} within 45s',
+    'OmniRoute не відповів на порту {port} за 45 с',
+    'OmniRoute 在 45 秒内未在端口 {port} 响应'
+  ],
+  'OmniRoute — локальный роутер моделей': [
+    'OmniRoute — local model router',
+    'OmniRoute — локальний роутер моделей',
+    'OmniRoute — 本地模型路由网关'
+  ],
+  'OmniRoute (роутер)': ['OmniRoute (router)', 'OmniRoute (роутер)', 'OmniRoute (路由网关)'],
+  'Авто-ротация бесплатных и платных провайдеров. Устанавливается в папку данных Pragma и автоматически выключается при закрытии приложения.': [
+    'Auto-rotates free and paid providers. Installs into Pragma data folder and stops automatically when Pragma closes.',
+    'Авто-ротація безкоштовних і платних провайдерів. Встановлюється в папку даних Pragma і автоматично вимикається при закритті програми.',
+    '自动轮换免费与付费提供商。安装于 Pragma 数据目录，并在应用关闭时自动停止。'
+  ],
+  'Установка OmniRoute…': ['Installing OmniRoute…', 'Встановлення OmniRoute…', '正在安装 OmniRoute…'],
+  'Запуск OmniRoute…': ['Starting OmniRoute…', 'Запуск OmniRoute…', '正在启动 OmniRoute…'],
+  'Запущен · 127.0.0.1:{port}': ['Running · 127.0.0.1:{port}', 'Запущено · 127.0.0.1:{port}', '运行中 · 127.0.0.1:{port}'],
+  'Установлен · остановлен': ['Installed · stopped', 'Встановлено · зупинено', '已安装 · 已停止'],
+  'Не установлен': ['Not installed', 'Не встановлено', '未安装'],
+  'Подключить и запустить OmniRoute': [
+    'Connect & start OmniRoute',
+    'Підключити й запустити OmniRoute',
+    '连接并启动 OmniRoute'
+  ],
+  'Открыть панель (ключи / OAuth)': [
+    'Open dashboard (keys / OAuth)',
+    'Відкрити панель (ключі / OAuth)',
+    '打开面板 (密钥 / OAuth)'
+  ],
+  Остановить: ['Stop', 'Зупинити', '停止'],
+  'Запускать OmniRoute вместе с Pragma и выключать при выходе': [
+    'Start OmniRoute with Pragma and stop it on exit',
+    'Запускати OmniRoute разом із Pragma і вимикати при виході',
+    '随 Pragma 启动 OmniRoute 并在退出时关闭'
+  ],
+  'OmniRoute запущен и подключён как запасной провайдер ({url}). Добавьте в его панели бесплатные/платные аккаунты.': [
+    'OmniRoute is running and connected as a fallback provider ({url}). Add free/paid accounts in its dashboard.',
+    'OmniRoute запущено й підключено як запасний провайдер ({url}). Додайте в його панелі безкоштовні/платні акаунти.',
+    'OmniRoute 已启动并作为备用提供商连接 ({url})。请在其面板中添加免费/付费账号。'
   ]
 }

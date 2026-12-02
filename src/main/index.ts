@@ -57,6 +57,7 @@ import { buildReport } from './report'
 import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
 import { checkEndpoint, NetGuard } from './net/guard'
 import { PRESETS } from './providers/presets'
+import { OmniRouteManager } from './providers/omniroute'
 import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
 import { qaDataDir } from './qaData'
@@ -113,6 +114,7 @@ const db = new Db(dbPath)
 const interrupted = db.recoverInterrupted()
 let secrets: SecretStore
 let registry: ProviderRegistry
+let omnirouteMgr: OmniRouteManager
 let asr: AsrManager
 let assets: AsrAssets
 let ocr: Ocr
@@ -826,6 +828,40 @@ function registerIpc(): void {
     updateLlmStatus()
     return r
   })
+  handle('km:omniroute:status', () => omnirouteMgr.status(s().omniroute?.port ?? 20128))
+  handle('km:omniroute:connect', async () => {
+    const port = s().omniroute?.port ?? 20128
+    const st = await omnirouteMgr.start(port)
+    const existing = registry.list().find((p) => p.preset === 'omniroute')
+    const provider = registry.upsert({
+      id: existing?.id ?? randomUUID().slice(0, 8),
+      label: existing?.label ?? 'OmniRoute',
+      preset: 'omniroute',
+      protocol: 'openai',
+      baseUrl: st.baseUrl,
+      hasKey: existing?.hasKey ?? false,
+      allowFallback: true,
+      timeoutMs: existing?.timeoutMs ?? 25_000
+    })
+    const prev = structuredClone(s())
+    settings.patch({ omniroute: { autoStart: true, port: st.port } })
+    applySettings(prev)
+    broadcast('km:settings', s())
+    let modelsCount = 0
+    try {
+      const models = await registry.models(provider.id, true)
+      modelsCount = models.length
+    } catch {
+      // Upstream providers inside OmniRoute may not be configured yet
+    }
+    updateLlmStatus()
+    if (modelsCount === 0) void shell.openExternal(st.dashboardUrl)
+    return { status: st, provider, modelsCount }
+  })
+  handle('km:omniroute:stop', () => omnirouteMgr.stop())
+  handle('km:omniroute:openDashboard', () => {
+    void shell.openExternal(omnirouteMgr.dashboardUrl(s().omniroute?.port ?? 20128))
+  })
 
   handle('km:session:start', (mode: SessionMode) => startSession(mode))
   handle('km:session:resume', () => resumeSession())
@@ -1129,7 +1165,7 @@ function registerIpc(): void {
   handle('km:media:access', () => mediaAccess())
   handle('km:media:openPrivacy', (kind: PrivacyPane) => openPrivacyPane(kind))
   handle('km:open', (url: string) => {
-    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    if (/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url)) void shell.openExternal(url)
   })
 }
 
@@ -1141,6 +1177,7 @@ app.whenReady().then(() => {
     decrypt: (b) => safeStorage.decryptString(b)
   })
   registry = new ProviderRegistry(settings, secrets, guard)
+  omnirouteMgr = new OmniRouteManager(join(dataDir, 'omniroute'), log, (st) => broadcast('km:omniroute', st))
   assets = new AsrAssets(join(dataDir, 'asr'), guard.fetch)
   ocr = new Ocr(join(dataDir, 'ocr'), guard.fetch)
   const dayStart = new Date()
@@ -1271,6 +1308,9 @@ app.whenReady().then(() => {
   applySettings(null)
   applyProtection()
   telegramBridge.refresh()
+  if (s().omniroute?.autoStart && registry.list().some((p) => p.preset === 'omniroute')) {
+    void omnirouteMgr.start(s().omniroute?.port ?? 20128).catch((e) => log('omniroute_autostart_err', { message: e instanceof Error ? e.message : String(e) }))
+  }
   if (interrupted) sessionMgr.snap.notice = t('Прошлая сессия завершилась аварийно — её транскрипт сохранён в «Истории».')
 
   const iconPath = app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'resources/icon.png')
@@ -1288,6 +1328,7 @@ app.on('activate', () => {
 })
 app.on('before-quit', () => {
   systemAudio.stopAll()
+  omnirouteMgr?.stopSync()
   stopImports()
   quitting = true
   telegramBridge?.dispose()

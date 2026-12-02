@@ -118,6 +118,7 @@ export interface AppError {
 export type ProviderProtocol = 'openai' | 'anthropic' | 'gemini'
 export type ProviderPreset =
   | 'openrouter'
+  | 'omniroute'
   | 'openai'
   | 'anthropic'
   | 'gemini'
@@ -256,6 +257,19 @@ export interface Consent {
 
 export type OutputMode = 'overlay' | 'telegram' | 'both'
 
+export interface OmniRouteStatus {
+  installed: boolean
+  running: boolean
+  managedByPragma: boolean
+  installing: boolean
+  starting: boolean
+  port: number
+  baseUrl: string
+  dashboardUrl: string
+  installPath: string | null
+  error: string | null
+}
+
 export interface TelegramSettings {
   enabled: boolean
   chatId: string
@@ -284,6 +298,7 @@ export interface Settings {
   consent: Consent
   window: WindowSettings
   telegram: TelegramSettings
+  omniroute?: { autoStart: boolean; port: number }
 }
 
 export interface WindowSettings {

@@ -8,6 +8,8 @@ import { buildPrompt, detectLang } from '../src/main/context/prompt'
 import { Bm25Index, extractCodeSlice, extractFunctionBlock, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { fromHttp } from '../src/main/providers/errors'
+import { OmniRouteManager } from '../src/main/providers/omniroute'
+import { PRESETS } from '../src/main/providers/presets'
 import { classify, isFunctionWalkRequest } from '../src/main/session/detector'
 import { SessionManager, type ResolvedTarget } from '../src/main/session/manager'
 import { Db } from '../src/main/storage/db'
@@ -823,5 +825,21 @@ describe('Security & ScreenAwareDefense hardening', () => {
       screen: { task: 'solve', withCode: false, codeLang: '' }
     })
     expect(solverNoUaHint.messages[0].content).not.toContain('🇺🇦')
+
+    const omniDir = mkdtempSync(join(tmpdir(), 'pragma-omni-'))
+    try {
+      const epDir = join(omniDir, 'node_modules', 'omniroute', 'bin')
+      mkdirSync(epDir, { recursive: true })
+      writeFileSync(join(epDir, 'omniroute.mjs'), '// stub', 'utf8')
+      const om = new OmniRouteManager(omniDir, () => {})
+      expect(om.baseUrl(20128)).toBe('http://127.0.0.1:20128/v1')
+      expect(om.dashboardUrl(20128)).toBe('http://127.0.0.1:20128')
+      expect(om.findEntrypoint()).toBe(join(epDir, 'omniroute.mjs'))
+      expect(PRESETS.omniroute.baseUrl).toBe('http://127.0.0.1:20128/v1')
+      expect(DEFAULT_SETTINGS.omniroute?.port).toBe(20128)
+      om.stopSync()
+    } finally {
+      rmSync(omniDir, { recursive: true, force: true })
+    }
   })
 })

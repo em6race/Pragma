@@ -243,6 +243,7 @@ export interface OverlaySettings {
   protect: boolean
   pinned: boolean
   autoHideMin?: number
+  width?: number
 }
 
 export interface Consent {
@@ -267,6 +268,7 @@ export interface OmniRouteStatus {
   baseUrl: string
   dashboardUrl: string
   installPath: string | null
+  installProgress?: string | null
   error: string | null
 }
 

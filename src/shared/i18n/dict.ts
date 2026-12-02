@@ -1884,6 +1884,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   ],
   'Выбрать 1 папку': ['Pick 1 folder', 'Обрати 1 папку', '选择 1 个文件夹'],
   'Удалить папку {dir}': ['Remove folder {dir}', 'Прибрати папку {dir}', '移除文件夹 {dir}'],
+  'Ширина окна подсказок: {v} px': [
+    'Overlay width: {v} px',
+    'Ширина вікна підказок: {v} px',
+    '提示窗口宽度：{v} px'
+  ],
   'Авто-ротация бесплатных и платных провайдеров. Устанавливается в папку данных Pragma и автоматически выключается при закрытии приложения.': [
     'Auto-rotates free and paid providers. Installs into Pragma data folder and stops automatically when Pragma closes.',
     'Авто-ротація безкоштовних і платних провайдерів. Встановлюється в папку даних Pragma і автоматично вимикається при закритті програми.',

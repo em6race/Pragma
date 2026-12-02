@@ -273,6 +273,10 @@ function applySettings(prev: Settings | null): void {
     overlay.setAlwaysOnTop(o.pinned, 'screen-saver')
     if (prev.overlay.protect !== o.protect) applyProtection()
     if ((prev.overlay.autoHideMin ?? 0) !== (o.autoHideMin ?? 0)) scheduleOverlayAutoHide()
+    if (o.width && o.width !== prev.overlay.width && !overlay.isDestroyed()) {
+      const cur = overlay.getBounds()
+      overlay.setBounds(sanitizeBounds({ ...cur, width: o.width }))
+    }
   }
   if (!prev || prev.window.protectFromCapture !== st.window.protectFromCapture) applyWindowProtection()
   if (prev && prev.window.hideTrayIcon !== st.window.hideTrayIcon && cachedTrayIcon) ensureTray(cachedTrayIcon)

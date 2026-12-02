@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { t } from '@shared/i18n'
@@ -6,16 +6,60 @@ import type { OmniRouteStatus } from '@shared/types'
 
 const DEFAULT_PORT = 20128
 const START_TIMEOUT_MS = 45_000
+const INSTALL_TIMEOUT_MS = 600_000
 
 function safePort(port?: number): number {
   return Number.isFinite(port) && (port as number) >= 1024 && (port as number) <= 65535 ? Math.round(port as number) : DEFAULT_PORT
 }
 
-function execAsync(file: string, args: string[], cwd?: string): Promise<{ stdout: string; stderr: string }> {
+function fmtElapsed(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  const m = Math.floor(sec / 60)
+  const s = String(sec % 60).padStart(2, '0')
+  return `${m}:${s}`
+}
+
+function runNpmInstall(
+  file: string,
+  args: string[],
+  onStage: (stage: string) => void
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { cwd, windowsHide: true, timeout: 240_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(stderr?.trim() || stdout?.trim() || err.message))
-      else resolve({ stdout, stderr })
+    const child = spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let errTail = ''
+    let settled = false
+    const done = (err?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve()
+    }
+    const timer = setTimeout(() => {
+      try {
+        if (process.platform === 'win32' && child.pid) execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+        else child.kill('SIGTERM')
+      } catch {
+        // already exited
+      }
+      done(new Error('npm install timeout'))
+    }, INSTALL_TIMEOUT_MS)
+
+    const onChunk = (buf: Buffer) => {
+      const text = String(buf)
+      errTail = (errTail + text).slice(-1600)
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+      for (const l of lines) {
+        const clean = l.replace(/^npm\s+(http|info|notice|verbose)\s+/i, '').slice(0, 72)
+        if (clean) onStage(clean)
+      }
+    }
+    child.stdout?.on('data', onChunk)
+    child.stderr?.on('data', onChunk)
+    child.on('error', (e) => done(e))
+    child.on('exit', (code) => {
+      if (code === 0) done()
+      else done(new Error(errTail.trim() || `npm exited with code ${code ?? -1}`))
     })
   })
 }
@@ -76,6 +120,7 @@ export class OmniRouteManager {
   private managedByPragma = false
   private installing = false
   private starting = false
+  private installProgress: string | null = null
   private lastError: string | null = null
   private activePort = DEFAULT_PORT
   private inflightStart: Promise<OmniRouteStatus> | null = null
@@ -133,6 +178,7 @@ export class OmniRouteManager {
       baseUrl: this.baseUrl(port),
       dashboardUrl: this.dashboardUrl(port),
       installPath: ep ? dirname(dirname(ep)) : null,
+      installProgress: this.installProgress,
       error: this.lastError
     }
   }
@@ -161,24 +207,34 @@ export class OmniRouteManager {
 
     this.installing = true
     this.lastError = null
-    this.onStatus?.(this.snapshot(false, p))
+    const startedAt = Date.now()
+    let stage = 'npm install omniroute'
+    const refreshProgress = () => {
+      this.installProgress = `${fmtElapsed(Date.now() - startedAt)} · ${stage}`
+      this.onStatus?.(this.snapshot(false, p))
+    }
+    refreshProgress()
+    const tick = setInterval(refreshProgress, 1000)
     try {
       mkdirSync(this.installRoot, { recursive: true })
       const pkgFile = join(this.installRoot, 'package.json')
       if (!existsSync(pkgFile)) writeFileSync(pkgFile, JSON.stringify({ name: 'pragma-omniroute', private: true }, null, 2))
       this.log('omniroute_install_start', { installRoot: this.installRoot })
       const npmCli = findNpmCli(nodeBin)
+      const onStage = (s: string) => {
+        stage = s
+      }
       if (npmCli) {
-        await execAsync(nodeBin, [npmCli, 'install', '--no-audit', '--no-fund', '--loglevel=error', '--prefix', this.installRoot, 'omniroute'])
+        await runNpmInstall(nodeBin, [npmCli, 'install', '--no-audit', '--no-fund', '--loglevel=http', '--prefix', this.installRoot, 'omniroute'], onStage)
       } else if (process.platform === 'win32') {
-        await execAsync('cmd.exe', [
+        await runNpmInstall('cmd.exe', [
           '/d',
           '/s',
           '/c',
-          `"\"${npmCmd}\" install --no-audit --no-fund --loglevel=error --prefix \"${this.installRoot}\" omniroute"`
-        ])
+          `"\"${npmCmd}\" install --no-audit --no-fund --loglevel=http --prefix \"${this.installRoot}\" omniroute"`
+        ], onStage)
       } else {
-        await execAsync(npmCmd, ['install', '--no-audit', '--no-fund', '--loglevel=error', '--prefix', this.installRoot, 'omniroute'])
+        await runNpmInstall(npmCmd, ['install', '--no-audit', '--no-fund', '--loglevel=http', '--prefix', this.installRoot, 'omniroute'], onStage)
       }
       if (!this.findEntrypoint()) throw new Error(t('Пакет omniroute установился без точки входа'))
       this.log('omniroute_install_ok', { installRoot: this.installRoot })
@@ -188,7 +244,9 @@ export class OmniRouteManager {
       this.log('omniroute_install_fail', { message: msg })
       throw e
     } finally {
+      clearInterval(tick)
       this.installing = false
+      this.installProgress = null
       await this.emit(p)
     }
   }

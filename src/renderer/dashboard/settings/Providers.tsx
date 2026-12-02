@@ -339,6 +339,13 @@ function OmniRouteCard({ ctx, onProvidersChanged }: { ctx: Ctx; onProvidersChang
         onChange={(v) => void ctx.patch({ omniroute: { autoStart: v, port: ctx.settings.omniroute?.port ?? 20128 } })}
         label={t('Запускать OmniRoute вместе с Pragma и выключать при выходе')}
       />
+      {(st?.installing || st?.starting) && (
+        <div className="banner small mono" role="status" aria-live="polite">
+          {st.installing
+            ? st.installProgress ?? t('Установка OmniRoute…')
+            : t('Запуск OmniRoute…')}
+        </div>
+      )}
       {(err || st?.error) && <div className="banner error small">{err ?? st?.error}</div>}
       {info && <div className="banner ok small">{info}</div>}
     </section>

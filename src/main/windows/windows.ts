@@ -86,11 +86,13 @@ export function createOverlay(o: OverlaySettings): BrowserWindow {
   const bounds = sanitizeBounds(o.bounds)
   const win = new BrowserWindow({
     ...bounds,
+    width: o.width ?? bounds.width,
     minWidth: 300,
     minHeight: 120,
     show: false,
     frame: false,
-    resizable: true,
+    // Fixed borders avoid OS ↔/↕ resize cursors leaking over hidden overlay edges during screen sharing.
+    resizable: false,
     movable: true,
     minimizable: false,
     maximizable: false,

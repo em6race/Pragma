@@ -223,6 +223,17 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             />
           </label>
           <label className="field">
+            <span>{t('Ширина окна подсказок: {v} px', { v: o.width ?? o.bounds?.width ?? 460 })}</span>
+            <input
+              type="range"
+              min={340}
+              max={760}
+              step={10}
+              value={o.width ?? o.bounds?.width ?? 460}
+              onChange={(e) => void ctx.patch({ overlay: { width: Number(e.target.value) } })}
+            />
+          </label>
+          <label className="field">
             <span>{t('Тема')}</span>
             <select className="input" value={o.theme} onChange={(e) => void ctx.patch({ overlay: { theme: e.target.value as 'dark' | 'light' } })}>
               <option value="dark">{t('Тёмная')}</option>

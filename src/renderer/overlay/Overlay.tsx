@@ -83,7 +83,7 @@ export function Overlay() {
     document.documentElement.style.setProperty('--bg-alpha', String(settings.overlay.opacity))
   }, [settings])
 
-  useEffect(() => km.onScroll((dir) => body.current?.scrollBy({ top: dir * 140, behavior: 'smooth' })), [])
+  useEffect(() => km.onScroll((dir) => body.current?.scrollBy({ top: dir * 180, behavior: 'smooth' })), [])
 
   const a = snap?.answers ?? {}
   const say = a.say ?? a.screen

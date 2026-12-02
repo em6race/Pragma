@@ -182,12 +182,19 @@ function profile(): Profile {
 
 // I coalesce the snapshot broadcast: streaming emits per token, the UI needs ≤ 30 fps.
 let emitTimer: NodeJS.Timeout | null = null
+let lastOverlayActivityKey = ''
+
 function emit(): void {
   syncTelegramAnswers()
   if (emitTimer) return
   emitTimer = setTimeout(() => {
     emitTimer = null
     const snap: AppSnapshot = sessionMgr.snap
+    const actKey = `${snap.activeQuestion?.questionId ?? ''}:${snap.answers.say?.text.length ?? 0}:${snap.answers.points?.text.length ?? 0}:${snap.answers.deep?.text.length ?? 0}:${snap.answers.screen?.text.length ?? 0}`
+    if (actKey !== lastOverlayActivityKey) {
+      lastOverlayActivityKey = actKey
+      if (overlay && !overlay.isDestroyed() && overlay.isVisible()) scheduleOverlayAutoHide()
+    }
     for (const w of [dashboard, overlay]) if (w && !w.isDestroyed()) w.webContents.send('km:snapshot', snap)
   }, 33)
 }
@@ -248,6 +255,7 @@ function applySettings(prev: Settings | null): void {
     const o = st.overlay
     overlay.setAlwaysOnTop(o.pinned, 'screen-saver')
     if (prev.overlay.protect !== o.protect) applyProtection()
+    if ((prev.overlay.autoHideMin ?? 0) !== (o.autoHideMin ?? 0)) scheduleOverlayAutoHide()
   }
   if (!prev || prev.window.protectFromCapture !== st.window.protectFromCapture) applyWindowProtection()
   if (prev && prev.window.hideTrayIcon !== st.window.hideTrayIcon && cachedTrayIcon) ensureTray(cachedTrayIcon)
@@ -288,7 +296,9 @@ function ensureOverlay(): BrowserWindow {
   }
   overlay.on('moved', save)
   overlay.on('resized', save)
+  overlay.on('hide', clearOverlayAutoHide)
   overlay.on('closed', () => {
+    clearOverlayAutoHide()
     overlay = null
     sessionMgr.setStatus('overlay', msgStatus('off', tk('скрыт')))
   })
@@ -300,12 +310,34 @@ function ensureOverlay(): BrowserWindow {
   return overlay
 }
 
+let overlayAutoHideTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearOverlayAutoHide(): void {
+  if (!overlayAutoHideTimer) return
+  clearTimeout(overlayAutoHideTimer)
+  overlayAutoHideTimer = null
+}
+
+function scheduleOverlayAutoHide(): void {
+  clearOverlayAutoHide()
+  const mins = s().overlay.autoHideMin ?? 0
+  if (!mins || mins <= 0 || !overlay || overlay.isDestroyed() || !overlay.isVisible()) return
+  overlayAutoHideTimer = setTimeout(() => {
+    overlayAutoHideTimer = null
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) {
+      overlay.hide()
+      sessionMgr.setStatus('overlay', msgStatus('off', tk('скрыт')))
+    }
+  }, mins * 60_000)
+}
+
 function showOverlay(): void {
   const w = ensureOverlay()
   w.setBounds(sanitizeBounds(w.getBounds()))
   // I show it inactive so the foreground window (IDE, Zoom) keeps keyboard focus (spike S1).
   w.showInactive()
   sessionMgr.setStatus('overlay', msgStatus('ok', s().overlay.expanded ? tk('развёрнут') : tk('компактный')))
+  scheduleOverlayAutoHide()
 }
 
 function toggleOverlay(): void {
@@ -469,8 +501,18 @@ const SHORTCUT_ACTIONS: Record<ShortcutAction, () => void> = {
   snapRegion: () => void beginRegion(),
   voiceScreen: () => void voiceAndScreen(),
   snapFast: () => void quickSnapScreen(),
-  scrollUp: () => overlay?.webContents.send('km:scroll', -1),
-  scrollDown: () => overlay?.webContents.send('km:scroll', 1),
+  scrollUp: () => {
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) {
+      overlay.webContents.send('km:scroll', -1)
+      scheduleOverlayAutoHide()
+    }
+  },
+  scrollDown: () => {
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) {
+      overlay.webContents.send('km:scroll', 1)
+      scheduleOverlayAutoHide()
+    }
+  },
   expand: () => {
     const expanded = !s().overlay.expanded
     settings.patch({ overlay: { expanded } })
@@ -508,7 +550,7 @@ function registerShortcuts(): void {
   globalShortcut.unregisterAll()
   shortcutConflicts.length = 0
   for (const [action, accel] of Object.entries(s().shortcuts) as [ShortcutAction, string][]) {
-    if (!accel) continue
+    if (!(action in SHORTCUT_ACTIONS) || !accel) continue
     try {
       if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[action])) shortcutConflicts.push(t('{accel} ({action}) занято другой программой', { accel, action }))
     } catch {
@@ -1100,7 +1142,10 @@ app.whenReady().then(() => {
     settleSpeech: (sources) => settler.settle(sources),
     captureAutoScreen: () => captureAutoScreenContext(screenCtx()),
     showOverlay: () => {
-      if (overlay && !overlay.isVisible()) overlay.showInactive()
+      if (overlay && !overlay.isDestroyed()) {
+        if (!overlay.isVisible()) overlay.showInactive()
+        scheduleOverlayAutoHide()
+      }
     },
     outcome: (providerId, model, ok) => {
       const key = `${providerId}/${model}`

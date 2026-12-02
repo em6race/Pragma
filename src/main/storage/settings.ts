@@ -22,7 +22,8 @@ export const DEFAULT_SETTINGS: Settings = {
     expanded: false,
     theme: 'dark',
     protect: true,
-    pinned: true
+    pinned: true,
+    autoHideMin: 0
   },
   shortcuts: {
     toggleOverlay: 'Control+Alt+H',

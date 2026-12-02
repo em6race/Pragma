@@ -229,6 +229,30 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           </label>
         </div>
         <Toggle on={o.pinned} onChange={(v) => void ctx.patch({ overlay: { pinned: v } })} label={t('Поверх всех окон')} />
+        <div className="col" style={{ gap: 8 }}>
+          <Toggle
+            on={(o.autoHideMin ?? 0) > 0}
+            onChange={(v) => void ctx.patch({ overlay: { autoHideMin: v ? 3 : 0 } })}
+            label={t('Автоматически скрывать окно подсказок')}
+            hint={t('Если выключено, окно остаётся открытым, пока вы не скроете его вручную.')}
+          />
+          {(o.autoHideMin ?? 0) > 0 && (
+            <label className="field" style={{ maxWidth: 260 }}>
+              <span>{t('Скрывать через (без новых ответов)')}</span>
+              <select
+                className="input"
+                value={o.autoHideMin ?? 3}
+                onChange={(e) => void ctx.patch({ overlay: { autoHideMin: Number(e.target.value) } })}
+              >
+                {[1, 2, 3, 5, 10, 15].map((m) => (
+                  <option key={m} value={m}>
+                    {t('Через {m} мин', { m })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
         <Toggle
           on={ctx.settings.autoAnswer}
           onChange={(v) => void ctx.patch({ autoAnswer: v })}

@@ -238,6 +238,7 @@ export interface OverlaySettings {
   theme: 'dark' | 'light'
   protect: boolean
   pinned: boolean
+  autoHideMin?: number
 }
 
 export interface Consent {

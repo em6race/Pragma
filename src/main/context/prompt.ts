@@ -152,7 +152,7 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
     ? {
         ...baseBudget,
         knowledge: 24_000,
-        maxTokens: p.kind === 'points' ? 900 : 8192
+        maxTokens: p.kind === 'points' ? 900 : 2600
       }
     : baseBudget
   const rawLang = p.answerLang as string
@@ -199,7 +199,7 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
             ? [
                 `Continue the SAME unfinished function/block "${p.codeWalk.blockTitle ?? 'Block'}" seamlessly from line [${p.codeWalk.startLine}] through [${p.codeWalk.endLine}] in <project_code>.`,
                 'DO NOT output any heading, divider ("---"), greeting, "🇺🇦 Суть", "🇸🇰 Як сказати", "🔍 Кожен рядок", or glossary.',
-                `Output ONLY one bullet per EVERY line provided in <project_code> (${p.codeWalk.startLine}..${p.codeWalk.endLine}) in ascending order. Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY line:`,
+                `Output ONLY one bullet per EVERY line present in <project_code> (${p.codeWalk.startLine}..${p.codeWalk.endLine}) in ascending order (silently skip blank lines omitted from <project_code> without writing "not visible"). Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY line:`,
                 `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
               ].join('\n')
             : [
@@ -214,7 +214,7 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
                 '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this function/block does.',
                 `- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`,
                 '- **🔍 Кожен рядок:**',
-                `One bullet per EVERY line in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] strictly through [${p.codeWalk?.endLine ?? '<end>'}] inclusive. NEVER skip a line, NEVER collapse multiple lines into a range like [31-43]. Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
+                `One bullet per EVERY line present in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] through [${p.codeWalk?.endLine ?? '<end>'}] inclusive (silently skip blank lines omitted from <project_code> without writing "not visible", and NEVER collapse multiple lines into a range like [31-43]). Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
                 `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
               ].join('\n')
           : isWalk && p.kind === 'points'

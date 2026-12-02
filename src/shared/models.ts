@@ -3,11 +3,11 @@ import type { ModelInfo, ModelRole } from './types'
 export const FAST_MODELS: Record<string, string[]> = {
   gemini: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-2.0-flash'],
   openrouter: [
-    'google/gemini-2.5-flash',
     'openai/gpt-4.1-mini',
-    'openrouter/free',
     'google/gemma-4-26b-a4b-it:free',
-    'google/gemma-4-31b-it:free'
+    'openrouter/free',
+    'google/gemma-4-31b-it:free',
+    'google/gemini-2.5-flash'
   ],
   omniroute: ['auto', 'gemini-flash-lite-latest', 'gpt-4.1-mini'],
   openai: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1'],

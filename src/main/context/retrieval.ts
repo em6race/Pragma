@@ -12,6 +12,63 @@ export interface Chunk {
 
 const HEADING = /^(#{1,6}\s+.+|[A-ZА-ЯІЇЄҐ][A-ZА-ЯІЇЄҐ0-9 &/,-]{2,60}:?|.{2,60}:)$/u
 
+function foldAscii(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+}
+
+function editDist(a: string, b: string): number {
+  if (a === b) return 0
+  const m = a.length
+  const n = b.length
+  if (Math.abs(m - n) > 3) return 99
+  const dp = Array.from({ length: n + 1 }, (_, j) => j)
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0]
+    dp[0] = i
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j]
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1])
+      prev = tmp
+    }
+  }
+  return dp[n]
+}
+
+/** Matches a doc by exact or Whisper-fuzzy filename/stem (e.g. "strasa.sh" / "stráce.sh" -> "strazca.sh"). */
+function matchDocByFilename(codeChunks: Chunk[], text: string): string | undefined {
+  if (!text.trim()) return undefined
+  const low = foldAscii(text)
+  const rawTokens = low.match(/[a-z0-9_.-]{4,}/g) ?? []
+  const tokens = rawTokens.map((tok) => tok.replace(/\.[a-z0-9]{1,5}$/, '')).filter((t) => t.length >= 4)
+
+  const seenDocs = new Set<string>()
+  let bestDoc: string | undefined
+  let bestDist = Infinity
+  for (const ch of codeChunks) {
+    if (seenDocs.has(ch.documentId)) continue
+    seenDocs.add(ch.documentId)
+    const rawName = ch.filePath ?? ch.docName
+    const base = foldAscii(rawName.split('/').pop() ?? '')
+    const stem = base.replace(/\.[^.]+$/, '')
+    if ((base && low.includes(base)) || (stem.length >= 4 && low.includes(stem))) return ch.documentId
+    if (stem.length < 4) continue
+    const maxD = stem.length >= 6 ? 2 : 1
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]
+      const hasExt = rawTokens[i] !== tok
+      const d = editDist(tok, stem)
+      if (d <= maxD && (d < bestDist || (d === bestDist && hasExt))) {
+        bestDist = d
+        bestDoc = ch.documentId
+      }
+    }
+  }
+  return bestDoc
+}
+
 /** I split on headings and blank lines into ~maxChars pieces, keeping the nearest heading as the section label. */
 export function chunkText(text: string, maxChars = 700): { section: string; text: string }[] {
   const out: { section: string; text: string }[] = []
@@ -175,15 +232,11 @@ export function extractCodeSlice(
   const codeChunks = allChunks.filter((c) => c.kind === 'code')
   if (!codeChunks.length) return null
 
-  const qLow = `${query} ${contextHint}`.toLowerCase()
   const searchHits = index.search(contextHint ? `${query} ${contextHint}` : query, 12)
   const docId =
     (preferredDocId && codeChunks.some((c) => c.documentId === preferredDocId) ? preferredDocId : undefined) ??
-    codeChunks.find((c) => {
-      const base = (c.filePath ?? c.docName).split('/').pop()?.toLowerCase() ?? ''
-      const stem = base.replace(/\.[^.]+$/, '')
-      return (base && qLow.includes(base)) || (stem.length >= 4 && qLow.includes(stem))
-    })?.documentId ??
+    matchDocByFilename(codeChunks, query) ??
+    matchDocByFilename(codeChunks, contextHint) ??
     searchHits.find((r) => r.chunk.kind === 'code' && SOURCE_FILE_RE.test(r.chunk.filePath ?? r.chunk.docName))?.chunk.documentId ??
     searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ??
     codeChunks.find((c) => SOURCE_FILE_RE.test(c.filePath ?? c.docName))?.documentId ??
@@ -266,7 +319,7 @@ export function extractFunctionBlock(
 
   const qTokens = new Set((query.toLowerCase().match(/[a-z_][a-z0-9_-]{2,}/g) ?? []))
   const hintTokens = new Set((contextHint.toLowerCase().match(/[a-z_][a-z0-9_-]{2,}/g) ?? []))
-  const qLow = `${query} ${contextHint}`.toLowerCase()
+  const preferredByName = matchDocByFilename(codeChunks, query) ?? matchDocByFilename(codeChunks, contextHint)
 
   let best: {
     docId: string
@@ -293,10 +346,7 @@ export function extractFunctionBlock(
     if (!nonEmptyNums.length) continue
     const totalLines = nonEmptyNums[nonEmptyNums.length - 1]
     const blocks = splitIntoCodeBlocks(nonEmptyNums, byLine, Math.max(windowLines * 2, 80))
-    const docName = (docChunks[0].filePath || docChunks[0].docName).toLowerCase()
-    const base = docName.split('/').pop() ?? ''
-    const stem = base.replace(/\.[^.]+$/, '')
-    const docBonus = (base && qLow.includes(base)) || (stem.length >= 4 && qLow.includes(stem)) ? 5 : 0
+    const docBonus = preferredByName === docId ? 5 : 0
 
     for (let idx = 0; idx < blocks.length; idx++) {
       const lbl = blocks[idx].label.replace(/\(\)$/, '').toLowerCase()

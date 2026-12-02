@@ -790,6 +790,24 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(fnOnly?.stopLine).toBe(13)
     expect(fnOnly?.endLine).toBe(13)
 
+    const multiDocChunks: Chunk[] = [
+      {
+        id: 'c0',
+        documentId: 'doc-z1',
+        docName: 'loganalyza.sh',
+        kind: 'code',
+        section: 'loganalyza.sh L1-4',
+        filePath: 'Zadanie1/loganalyza.sh',
+        lineStart: 1,
+        lineEnd: 4,
+        text: '1: #!/bin/bash\n2: prikaz="${1:-}"\n3: case "$prikaz" in\n4:   pocet) echo ok ;;'
+      },
+      ...codeChunks
+    ]
+    const fuzzyPick = extractCodeSlice(new Bm25Index(multiDocChunks), multiDocChunks, 'kod strasa.sh po blokoch.', '', 1, 40)
+    expect(fuzzyPick?.docId).toBe('doc-sh')
+    expect(fuzzyPick?.docName).toBe('Zadanie2/strazca.sh')
+
     const solverPrompt = buildPrompt({
       question: '[Screen] Solve test / problem',
       kind: 'screen',

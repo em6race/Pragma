@@ -653,6 +653,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '已继续上次会话 — 上下文已恢复。'
   ],
   'Объясни условие': ['Explain the task', 'Поясни умову', '解释题目'],
+  'Решить тест / задачу': ['Solve test / problem', 'Вирішити тест / задачу', '解答测验 / 题目'],
   'Предложи подход': ['Suggest an approach', 'Запропонуй підхід', '提出思路'],
   'Разбери код': ['Review the code', 'Розбери код', '分析代码'],
   '[Экран] {v}': ['[Screen] {v}', '[Екран] {v}', '[屏幕] {v}'],
@@ -723,6 +724,12 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   Тренировка: ['Practice', 'Тренування', '练习'],
   'Интервью / звонок': ['Interview / call', 'Інтерв’ю / дзвінок', '面试 / 通话'],
   'Встреча (только транскрипт)': ['Meeting (transcript only)', 'Зустріч (лише транскрипт)', '会议（仅转录）'],
+  'Решение задач / тестов': ['Problem & test solver', 'Рішення задач / тестів', '做题 / 测验模式'],
+  'Без прослушивания речи: быстрое решение тестов и задач по снимку экрана (F8, Ctrl+Alt+S) или тексту — сразу точный ответ и пояснение.': [
+    'No speech capture: solve Moodle quizzes and problems from screen (F8, Ctrl+Alt+S) or text — exact answer first with brief reasoning.',
+    'Без прослуховування мовлення: швидке вирішення тестів і задач зі знімка екрана (F8, Ctrl+Alt+S) або тексту — одразу точна відповідь і пояснення.',
+    '不监听语音：直接通过截屏（F8、Ctrl+Alt+S）或文本快速解答测验和题目 — 优先给出明确答案和简短解析。'
+  ],
   'Вопросы можно читать вслух самому или вводить текстом — подсказки на ваш голос тоже.': [
     'Read questions aloud yourself or type them — hints respond to your voice too.',
     'Питання можна читати вголос самому або вводити текстом — підказки на ваш голос теж.',

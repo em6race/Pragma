@@ -11,6 +11,7 @@ import type {
   QuestionEvent,
   QuestionTrigger,
   ScreenTask,
+  SessionMode,
   SessionStartOptions,
   Settings,
   Source,
@@ -122,6 +123,7 @@ export class SessionManager {
   private inflight = new Map<string, Inflight>()
   private cooledDown = new Map<string, number>()
   private nextWalkTarget: { docId: string; startLine: number } | null = null
+  private sessionMode: SessionMode = 'practice'
   private finals: TranscriptSegment[] = []
   private allChunks: Chunk[] = []
   private index: Bm25Index | null = null
@@ -154,6 +156,10 @@ export class SessionManager {
     return this.snap.sessionId !== null
   }
 
+  get mode(): SessionMode {
+    return this.sessionMode
+  }
+
   sessionClockMs(): number {
     return this.startedAt ? this.d.now() - this.startedAt : 0
   }
@@ -164,7 +170,8 @@ export class SessionManager {
     const s = this.d.settings()
     this.persist = s.history && s.consent.history
     this.startedAt = this.d.now()
-    this.answerUserSource = opts.mode === 'practice'
+    this.sessionMode = opts.mode
+    this.answerUserSource = opts.mode === 'practice' || opts.mode === 'tasks'
     this.phrases = {}
     this.coord = new QuestionCoordinator(id, { ...DEFAULT_COORDINATOR, answerUserSource: this.answerUserSource }, this.d.newId)
     this.board.setActive(null)
@@ -178,7 +185,7 @@ export class SessionManager {
     Object.assign(this.snap, {
       sessionId: id,
       state: 'listening',
-      listening: true,
+      listening: opts.mode !== 'tasks',
       activeQuestion: null,
       candidates: [],
       waiting: [],
@@ -195,7 +202,7 @@ export class SessionManager {
   }
 
   /** Continue a prior session: start fresh, then preload its transcript so the conversation keeps its context. */
-  continuePrevious(prior: TranscriptSegment[], mode: 'practice' | 'live' | 'meeting'): string {
+  continuePrevious(prior: TranscriptSegment[], mode: SessionMode): string {
     const id = this.start({ mode })
     const recent = prior.slice(-300)
     if (recent.length) {
@@ -504,6 +511,7 @@ export class SessionManager {
     this.cancelPress()
     if (!this.coord) this.start({ mode: 'practice' })
     const labels: Record<ScreenTask, string> = {
+      solve: t('Решить тест / задачу'),
       explain: t('Объясни условие'),
       approach: t('Предложи подход'),
       review: t('Разбери код'),
@@ -825,6 +833,7 @@ export class SessionManager {
           .map((h) => h.text),
         knowledge: sliceKnowledge,
         wholeCode,
+        sessionMode: this.sessionMode,
         codeWalk: walkMeta,
         screen:
           withScreen && resolvedScreen

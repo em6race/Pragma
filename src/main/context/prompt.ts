@@ -1,4 +1,4 @@
-import type { AnswerKind, ChatImage, ChatMessage, Lang, Profile, ScreenTask, TranscriptSegment, UiLang } from '@shared/types'
+import type { AnswerKind, ChatImage, ChatMessage, Lang, Profile, ScreenTask, SessionMode, TranscriptSegment, UiLang } from '@shared/types'
 import type { Chunk } from './retrieval'
 
 export const PROMPT_VERSION = 'km-2026-10-28.1'
@@ -15,6 +15,7 @@ export interface PromptInput {
   earlierQuestions: string[]
   knowledge: Chunk[]
   wholeCode?: boolean
+  sessionMode?: SessionMode
   codeWalk?: {
     docName: string
     startLine: number
@@ -91,6 +92,7 @@ const FORMAT: Record<Exclude<AnswerKind, 'screen'>, string> = {
 }
 
 const SCREEN_FORMAT: Record<ScreenTask, string> = {
+  solve: 'Direct test/quiz/problem solver: state the exact right option(s), letter, command, or result FIRST in bold, then give 1–3 concise sentences explaining why using <lectures>/<notes>/<screen>.',
   explain: 'Explain what is shown on the screen in plain words, referencing exact functions/lines.',
   approach: 'Propose a concrete solution: requirements, algorithm, complexity, edge cases, and tests.',
   review: 'Review the code shown: behavior, bugs, edge cases, complexity, and improvements.',
@@ -164,12 +166,17 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
   const missingMarker = (isDefense ? NOT_IN_MATERIALS : NOT_IN_CV)[lang]
   const useUaHint = Boolean((p.bilingualUaHint || rawLang === 'uk_sk' || p.profile.bilingualUa) && lang !== 'uk')
 
+  const isTasks = p.sessionMode === 'tasks'
   const systemLines = [
-    isDefense
-      ? 'You are Pragma, a real-time oral defense and mentorship copilot. Write what the student/developer can say out loud right now.'
-      : 'You are Pragma, a real-time mentorship, defense, and interview copilot. Write what the user can say out loud right now.',
+    isTasks
+      ? 'You are Pragma in Problem & Test Solver mode. Solve the test, quiz, or technical problem directly and accurately.'
+      : isDefense
+        ? 'You are Pragma, a real-time oral defense and mentorship copilot. Write what the student/developer can say out loud right now.'
+        : 'You are Pragma, a real-time mentorship, defense, and interview copilot. Write what the user can say out loud right now.',
     'Rules:',
-    '- Give the actual answer in first person as the user. Never write meta-advice such as "you could mention" or "a good answer would be".',
+    isTasks
+      ? '- For tests/multiple-choice questions: state the exact right option(s) or answer FIRST in bold, then give 1–2 concise sentences explaining why. For coding/terminal tasks: give working code/commands directly.'
+      : '- Give the actual answer in first person as the user. Never write meta-advice such as "you could mention" or "a good answer would be".',
     `- Project & personal facts may come ONLY from <project_code>, <lectures>, <cv>, <job> and <notes>. If absent, do not invent filenames or line numbers: answer from general knowledge or append ${missingMarker} when asked specifically about the user's code/experience.`,
     '- Specific line/code rule: NEVER guess or invent what is written at a specific line number (e.g. "line 138") when that exact line is not shown in <screen> or <project_code>. If not visible, state honestly in one short sentence that that line is not visible in the current snippet/screen.',
     '- Never make up filenames, line numbers, numbers, percentages, or company/product names not present in the data blocks.',

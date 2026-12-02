@@ -32,6 +32,7 @@ import type {
   ProviderConfig,
   QuestionTrigger,
   ScreenTask,
+  SessionMode,
   Settings,
   ShortcutAction,
   ShortcutResult,
@@ -408,17 +409,19 @@ function applyWindowProtection(): void {
   if (picker && !picker.isDestroyed()) picker.setContentProtection(want)
 }
 
-function afterStart(id: string, mode: 'practice' | 'live' | 'meeting'): string {
-  asr.resetSession()
-  void asr.ensure()
+function afterStart(id: string, mode: SessionMode): string {
   warmLocalModel()
-  dashboard?.webContents.send('km:capture', { action: 'start', sessionId: id, startedAt: Date.now() - sessionMgr.sessionClockMs() })
+  if (mode !== 'tasks') {
+    asr.resetSession()
+    void asr.ensure()
+    dashboard?.webContents.send('km:capture', { action: 'start', sessionId: id, startedAt: Date.now() - sessionMgr.sessionClockMs() })
+  }
   if (mode !== 'meeting' && s().outputMode !== 'telegram') showOverlay()
   refreshTray()
   return id
 }
 
-function startSession(mode: 'practice' | 'live' | 'meeting'): string {
+function startSession(mode: SessionMode): string {
   return afterStart(sessionMgr.start({ mode }), mode)
 }
 
@@ -500,18 +503,24 @@ async function voiceAndScreen(): Promise<void> {
 }
 
 async function quickSnapScreen(): Promise<void> {
-  if (!sessionMgr.active) startSession('practice')
+  if (!sessionMgr.active) startSession('tasks')
   const snap = await captureDisplayPng(screenCtx())
   if (!snap) return
   await dispatchScreenImage(snap.png, screenCtx(), async (img, ocrText) => {
-    await sessionMgr.screen(img, ocrText, 'review', true, '')
+    await sessionMgr.screen(img, ocrText, sessionMgr.mode === 'tasks' ? 'solve' : 'review', true, '')
   })
 }
 
 const SHORTCUT_ACTIONS: Record<ShortcutAction, () => void> = {
   toggleOverlay,
   toggleListen,
-  answerNow: () => sessionMgr.answerNow('say', 'hotkey'),
+  answerNow: () => {
+    if (sessionMgr.mode === 'tasks' && !sessionMgr.snap.candidates.length) {
+      void quickSnapScreen()
+      return
+    }
+    sessionMgr.answerNow('say', 'hotkey')
+  },
   snapRegion: () => void beginRegion(),
   voiceScreen: () => void voiceAndScreen(),
   snapFast: () => void quickSnapScreen(),
@@ -817,7 +826,7 @@ function registerIpc(): void {
     return r
   })
 
-  handle('km:session:start', (mode: 'practice' | 'live' | 'meeting') => startSession(mode))
+  handle('km:session:start', (mode: SessionMode) => startSession(mode))
   handle('km:session:resume', () => resumeSession())
   handle('km:session:stop', () => stopSession())
   handle('km:session:toggleListen', () => toggleListen())

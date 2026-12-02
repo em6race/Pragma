@@ -61,7 +61,8 @@ export interface QuestionEvent {
 }
 
 export type AnswerKind = 'say' | 'points' | 'deep' | 'screen'
-export type ScreenTask = 'explain' | 'approach' | 'review' | 'line_breakdown' | 'theory'
+export type ScreenTask = 'explain' | 'approach' | 'review' | 'line_breakdown' | 'theory' | 'solve'
+export type SessionMode = 'practice' | 'live' | 'meeting' | 'tasks'
 export type AnswerStatus = 'streaming' | 'done' | 'cancelled' | 'error' | 'stale' | 'blocked'
 
 export interface Usage {
@@ -396,7 +397,7 @@ export interface ResumableSession {
   title: string
   startedAt: number
   endedAt: number | null
-  mode: 'practice' | 'live' | 'meeting'
+  mode: SessionMode
   interrupted: boolean
   segments: number
 }
@@ -424,7 +425,7 @@ export type AsrInstallResult = { ok: true; running: boolean; warnings: AsrPrefli
 export type EndOfSpeech = 'reliable' | 'fast'
 
 export interface SessionStartOptions {
-  mode: 'practice' | 'live' | 'meeting'
+  mode: SessionMode
 }
 
 export interface OutgoingPreview {

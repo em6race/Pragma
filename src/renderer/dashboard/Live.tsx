@@ -95,6 +95,9 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             <button className="btn" onClick={() => void api.session.start('live')}>
               {t('Интервью / звонок')}
             </button>
+            <button className="btn" onClick={() => void api.session.start('tasks')}>
+              {t('Решение задач / тестов')}
+            </button>
           </>
         )}
         <button className="btn ghost" onClick={() => void api.overlay.toggle()}>

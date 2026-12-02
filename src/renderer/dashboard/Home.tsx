@@ -29,6 +29,7 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
               [
                 ['practice', t('Тренировка')],
                 ['live', t('Интервью / звонок')],
+                ['tasks', t('Решение задач / тестов')],
                 ['meeting', t('Встреча (только транскрипт)')]
               ] as const
             ).map(([m, label]) => (
@@ -42,7 +43,9 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
               ? t('Вопросы можно читать вслух самому или вводить текстом — подсказки на ваш голос тоже.')
               : mode === 'live'
                 ? t('Подсказки только на речь собеседника (системный звук). Ваш голос — в транскрипт и контекст.')
-                : t('Без подсказок: транскрипт встречи и вопросы сохраняются локально.')}
+                : mode === 'tasks'
+                  ? t('Без прослушивания речи: быстрое решение тестов и задач по снимку экрана (F8, Ctrl+Alt+S) или тексту — сразу точный ответ и пояснение.')
+                  : t('Без подсказок: транскрипт встречи и вопросы сохраняются локально.')}
           </div>
           <div className="row wrap" style={{ gap: 10, marginTop: 4 }}>
             {snap.sessionId ? (
@@ -56,7 +59,7 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
               </>
             ) : (
               <>
-                <button className="btn primary big" disabled={noAsr && noModel} onClick={() => void api.session.start(mode)}>
+                <button className="btn primary big" disabled={mode === 'tasks' ? noModel : noAsr && noModel} onClick={() => void api.session.start(mode)}>
                   {t('Начать сессию')}
                 </button>
                 {ctx.init.resumable && (

@@ -780,5 +780,21 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(fnOnly?.startLine).toBe(10)
     expect(fnOnly?.stopLine).toBe(13)
     expect(fnOnly?.endLine).toBe(13)
+
+    const solverPrompt = buildPrompt({
+      question: '[Screen] Solve test / problem',
+      kind: 'screen',
+      sessionMode: 'tasks',
+      profile: { id: 'p1', name: 'OS', preset: 'os_lab', style: 'short', notes: '' },
+      answerLang: 'sk',
+      uiLang: 'uk',
+      bilingualUaHint: true,
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: [],
+      screen: { task: 'solve', withCode: true, codeLang: '' }
+    })
+    expect(solverPrompt.messages[0].content).toContain('Problem & Test Solver mode')
+    expect(solverPrompt.messages[0].content).toContain('Direct test/quiz/problem solver')
   })
 })

@@ -198,7 +198,7 @@ export class ProviderRegistry {
   /** Benchmarks up to 8 candidate models across all configured providers and picks best quick/deep/vision models + router. */
   async benchmarkAll(settings: Settings, onProgress?: (p: BenchmarkProgress) => void): Promise<BenchmarkReport> {
     const providers = this.list()
-    const nonChat = /(embed|tts|whisper|dall-e|imagen|moderation|rerank|live|audio|veo|sora|robotics|computer-use)/i
+    const nonChat = /(embed|tts|whisper|dall-e|imagen|moderation|rerank|live|audio|veo|sora|robotics|computer-use|^aihorde\/|stable-diffusion|midjourney)/i
     const interesting = /(flash|mini|pro|sonnet|opus|gpt-4|gpt-5|claude|gemini|llama|qwen|deepseek|gemma|codestral|mistral|auto|:free)/i
 
     const plan: { cfg: ProviderConfig; models: string[]; infos: ModelInfo[]; fetchErr?: string }[] = []
@@ -275,7 +275,7 @@ export class ProviderRegistry {
           try {
             const r = await runStream(
               a,
-              { model, messages: [{ role: 'user', content: 'Reply with exactly: OK' }], maxTokens: 32, temperature: 0 },
+              { model, messages: [{ role: 'user', content: 'Reply with OK' }], maxTokens: 160, temperature: 0 },
               AbortSignal.timeout(budget),
               { onText: () => {} },
               { timeoutMs: isLoopbackUrl(cfg.baseUrl) ? 45_000 : 12_000, retries: 0 }

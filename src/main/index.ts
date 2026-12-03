@@ -180,7 +180,16 @@ function s(): Settings {
 
 function ensureDefaultProfile(): void {
   if (!db.listProfiles().length) {
-    db.upsertProfile({ id: 'default', name: t('Основной'), preset: 'defense_code', style: 'natural', notes: '', bilingualUa: true })
+    db.upsertProfile({
+      id: 'default',
+      name: t('Основной'),
+      preset: 'defense_code',
+      style: 'natural',
+      notes: '',
+      bilingualUa: true,
+      answerLang: s().answerLang,
+      speechLang: s().asr.language
+    })
   }
 }
 
@@ -308,8 +317,24 @@ function syncProfileLanguages(p: Profile | undefined): boolean {
 }
 
 function applySettings(prev: Settings | null): void {
-  if (prev && prev.activeProfileId !== s().activeProfileId) {
-    syncProfileLanguages(db.listProfiles().find((p) => p.id === s().activeProfileId))
+  const switchedProfile = Boolean(prev && prev.activeProfileId !== s().activeProfileId)
+  if (switchedProfile && prev) {
+    const all = db.listProfiles()
+    const oldProf = all.find((p) => p.id === prev.activeProfileId)
+    if (oldProf && (!oldProf.answerLang || !oldProf.speechLang)) {
+      db.upsertProfile({
+        ...oldProf,
+        answerLang: oldProf.answerLang ?? prev.answerLang,
+        speechLang: oldProf.speechLang ?? prev.asr.language
+      })
+    }
+    syncProfileLanguages(all.find((p) => p.id === s().activeProfileId))
+    sessionMgr.reloadKnowledge()
+  } else if (prev && (prev.answerLang !== s().answerLang || prev.asr.language !== s().asr.language)) {
+    const curProf = db.listProfiles().find((p) => p.id === s().activeProfileId)
+    if (curProf && (curProf.answerLang !== s().answerLang || curProf.speechLang !== s().asr.language)) {
+      db.upsertProfile({ ...curProf, answerLang: s().answerLang, speechLang: s().asr.language })
+    }
   }
   const st = s()
   setLang(st.uiLang)
@@ -1048,10 +1073,9 @@ function registerIpc(): void {
   handle('km:profiles:upsert', (p: Profile) => {
     const saved = { ...p, id: p.id || randomUUID().slice(0, 8) }
     db.upsertProfile(saved)
-    if (saved.id === s().activeProfileId && syncProfileLanguages(saved)) {
-      asr.setConfig(asrConfig())
-      sessionMgr.settingsChanged()
-      broadcast('km:settings', s())
+    if (saved.id === s().activeProfileId) {
+      const prev = structuredClone(s())
+      if (syncProfileLanguages(saved)) applySettings(prev)
     }
     sessionMgr.reloadKnowledge()
     return saved

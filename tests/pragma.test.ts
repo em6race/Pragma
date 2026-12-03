@@ -879,6 +879,15 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(ukWalk.messages[0].content).not.toContain('(коротке пояснення українською)')
     expect(ukWalk.messages[0].content).not.toContain('🇸🇰 Як сказати')
 
+    const profDb = new Db(join(mkdtempSync(join(tmpdir(), 'pragma-prof-')), 'k.db'))
+    profDb.upsertProfile({ id: 'os', name: 'OS', preset: 'os_lab', style: 'natural', notes: '', answerLang: 'sk', speechLang: 'sk' })
+    profDb.upsertProfile({ id: 'sb', name: 'SB', preset: 'security_lab', style: 'natural', notes: '', answerLang: 'uk', speechLang: 'uk' })
+    profDb.upsertProfile({ id: 'os', name: 'OS updated', preset: 'os_lab', style: 'academic', notes: 'n', answerLang: 'sk', speechLang: 'sk' })
+    const allProfs = profDb.listProfiles()
+    expect(allProfs.find((x) => x.id === 'os')).toMatchObject({ answerLang: 'sk', speechLang: 'sk', style: 'academic' })
+    expect(allProfs.find((x) => x.id === 'sb')).toMatchObject({ answerLang: 'uk', speechLang: 'uk' })
+    profDb.close()
+
     const codeChunks: Chunk[] = [
       {
         id: 'c1',

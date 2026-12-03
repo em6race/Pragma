@@ -39,7 +39,7 @@ const KIND_LABEL: Record<KnowledgeDoc['kind'], string> = {
 }
 
 export function ProfilePage({ ctx }: { ctx: Ctx }) {
-  const [profiles, reload] = useAsync(() => api.profiles.list(), [])
+  const [profiles, reload] = useAsync(() => api.profiles.list(), [ctx.settings.activeProfileId])
   const active = profiles?.find((p) => p.id === ctx.settings.activeProfileId) ?? profiles?.[0]
   const [draft, setDraft] = useState<Profile | null>(null)
   const [docs, reloadDocs] = useAsync(() => (active ? api.knowledge.list(active.id) : Promise.resolve([])), [active?.id])
@@ -52,13 +52,34 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
   const [saved, setSaved] = useState(false)
 
   useEffect(() => {
-    if (active) setDraft(active)
-  }, [active])
+    if (!active) return
+    setDraft((prev) =>
+      prev && prev.id === active.id
+        ? prev
+        : {
+            ...active,
+            answerLang: active.answerLang ?? ctx.settings.answerLang,
+            speechLang: active.speechLang ?? ctx.settings.asr.language
+          }
+    )
+  }, [active, ctx.settings.answerLang, ctx.settings.asr.language])
+
+  useEffect(() => {
+    setDraft((prev) =>
+      prev && prev.id === ctx.settings.activeProfileId
+        ? { ...prev, answerLang: ctx.settings.answerLang, speechLang: ctx.settings.asr.language }
+        : prev
+    )
+  }, [ctx.settings.activeProfileId, ctx.settings.answerLang, ctx.settings.asr.language])
 
   if (!profiles || !draft) return null
 
   const save = async () => {
-    await api.profiles.upsert(draft)
+    await api.profiles.upsert({
+      ...draft,
+      answerLang: draft.answerLang ?? ctx.settings.answerLang,
+      speechLang: draft.speechLang ?? ctx.settings.asr.language
+    })
     setSaved(true)
     setTimeout(() => setSaved(false), 1500)
     reload()
@@ -70,7 +91,12 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
     setIndexInfo(null)
     setIndexing(true)
     try {
-      await api.profiles.upsert({ ...draft, projectDir: dir.trim() })
+      await api.profiles.upsert({
+        ...draft,
+        answerLang: draft.answerLang ?? ctx.settings.answerLang,
+        speechLang: draft.speechLang ?? ctx.settings.asr.language,
+        projectDir: dir.trim()
+      })
       const res = await api.profiles.reindexCode(draft.id, dir.trim())
       setIndexInfo(t('Проиндексировано: {files} файлов · {chunks} фрагм. · {vocab} терминов в словарь ASR', {
         files: res.files,
@@ -115,7 +141,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
             className="input"
             aria-label={t('Профиль')}
             style={{ width: 220 }}
-            value={draft.id}
+            value={ctx.settings.activeProfileId}
             onChange={(e) => void ctx.patch({ activeProfileId: e.target.value })}
           >
             {profiles.map((p) => (

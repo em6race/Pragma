@@ -14,7 +14,7 @@ import { classify, isFunctionWalkRequest } from '../src/main/session/detector'
 import { SessionManager, type ResolvedTarget } from '../src/main/session/manager'
 import { Db } from '../src/main/storage/db'
 import { DEFAULT_SETTINGS, deepMerge } from '../src/main/storage/settings'
-import { chunkTelegramMessage, TelegramBridge, type FetchLike } from '../src/main/telegram/bridge'
+import { chunkTelegramMessage, TelegramBridge, toTelegramHtml, type FetchLike } from '../src/main/telegram/bridge'
 import { pickBestModel } from '../src/shared/models'
 import type { ChatRequest, Profile, ProviderConfig, QuestionEvent, StreamChunk } from '../src/shared/types'
 
@@ -441,6 +441,11 @@ describe('TelegramBridge remote & messaging', () => {
     expect(newEdits).toHaveLength(1)
     expect(String(newEdits[0].body.text)).toContain('⚠ high demand')
     expect(newEdits[0].body.reply_markup).toBeUndefined()
+
+    const html = toTelegramHtml('#### 1/2 — test\n- [12] `a < b && c > d` -> **ok**')
+    expect(html).toContain('<b>1/2 — test</b>')
+    expect(html).toContain('<code>a &lt; b &amp;&amp; c &gt; d</code>')
+    expect(html).toContain('<b>ok</b>')
   })
 
   it('rejects path-traversal or oversized Telegram files and redacts tokens in logs', async () => {
@@ -859,6 +864,20 @@ describe('Security & ScreenAwareDefense hardening', () => {
       knowledge: []
     })
     expect(p.messages[0].content).toContain('NEVER guess or invent what is written at a specific line number')
+
+    const ukWalk = buildPrompt({
+      question: 'Поясни код по рядках',
+      kind: 'say',
+      profile: { id: 'p1', name: 'OS', preset: 'os_lab', style: 'natural', notes: '' },
+      answerLang: 'uk',
+      uiLang: 'uk',
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: [],
+      codeWalk: { docName: 'strazca.sh', startLine: 1, endLine: 10, totalLines: 20, startsBlock: true }
+    })
+    expect(ukWalk.messages[0].content).not.toContain('(коротке пояснення українською)')
+    expect(ukWalk.messages[0].content).not.toContain('🇸🇰 Як сказати')
 
     const codeChunks: Chunk[] = [
       {

@@ -193,6 +193,22 @@ export async function downloadFileBytes(
   return { mime, base64: buf.toString('base64') }
 }
 
+export function toTelegramHtml(text: string): string {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const slots: string[] = []
+  const hold = (html: string) => {
+    const idx = slots.push(html) - 1
+    return `\x00H${idx}\x00`
+  }
+  let out = text.replace(/\r/g, '')
+  out = out.replace(/```[\w+#.-]*\n([\s\S]*?)```/g, (_m, code: string) => hold(`<pre><code>${esc(code.trimEnd())}</code></pre>`))
+  out = out.replace(/`([^`\n]+)`/g, (_m, code: string) => hold(`<code>${esc(code)}</code>`))
+  out = esc(out)
+  out = out.replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `<b>${h.trim()}</b>`)
+  out = out.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>')
+  return out.replace(/\x00H(\d+)\x00/g, (_m, i: string) => slots[Number(i)] ?? '')
+}
+
 export interface TelegramDeps {
   fetch: FetchLike
   getToken: () => string | null
@@ -234,6 +250,7 @@ interface StreamSlot {
   deepText: string
   errorText: string
   activeStatus: AnswerEvent['status']
+  statuses: Partial<Record<AnswerEvent['kind'], AnswerEvent['status']>>
   messageIds: number[]
   sentChunks: string[]
   sentMarkups: string[]
@@ -308,6 +325,7 @@ export class TelegramBridge {
         deepText: '',
         errorText: '',
         activeStatus: ev.status,
+        statuses: {},
         messageIds: [],
         sentChunks: [],
         sentMarkups: [],
@@ -333,9 +351,13 @@ export class TelegramBridge {
     if (ev.error) slot.errorText = ev.error.message
     else if (ev.status === 'streaming') slot.errorText = ''
     slot.activeStatus = ev.status
+    slot.statuses[ev.kind] = ev.status
 
     const now = Date.now()
-    const isTerminal = ev.status === 'done' || ev.status === 'error' || ev.status === 'blocked' || ev.status === 'cancelled'
+    const statuses = Object.values(slot.statuses)
+    const isTerminal = statuses.length > 0 && statuses.every((s) => s === 'done' || s === 'error' || s === 'blocked' || s === 'cancelled')
+    const anyFailed = statuses.some((s) => s === 'error' || s === 'blocked')
+    const anyDone = statuses.some((s) => s === 'done')
     if (!isTerminal && (slot.flushing || now - slot.lastSentAt < STREAM_EDIT_INTERVAL_MS)) {
       if (slot.flushing) {
         const pendingSnapshot = this.formatSlot(slot)
@@ -355,7 +377,7 @@ export class TelegramBridge {
     const snapshot = this.formatSlot(slot)
     if (!snapshot || snapshot === slot.lastRendered) return
     const inlineMarkup =
-      isTerminal && ev.status === 'done' && (slot.sayText || slot.screenText) && !slot.deepText && !slot.errorText
+      isTerminal && anyDone && !anyFailed && (slot.sayText || slot.screenText) && !slot.deepText && !slot.errorText
         ? { inline_keyboard: [[{ text: t('📖 Подробнее'), callback_data: 'deep' }]] }
         : !isTerminal
           ? { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] }
@@ -404,15 +426,24 @@ export class TelegramBridge {
     slot: StreamSlot,
     isTerminal: boolean,
     method: string,
-    body: Record<string, unknown>
+    body: Record<string, unknown>,
+    plainFallback?: string
   ): Promise<TgResponse<T> | null> {
     const maxAttempts = isTerminal ? 3 : 2
+    let currentBody = body
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const res = await callTg<T>(this.d.fetch, token, method, body)
+      const res = await callTg<T>(this.d.fetch, token, method, currentBody)
       if (res.ok) return res
       const desc = res.description ?? ''
       if (method === 'editMessageText' && /message is not modified/i.test(desc)) {
         return { ok: true }
+      }
+      if (plainFallback !== undefined && currentBody.parse_mode && /parse|entities/i.test(desc)) {
+        currentBody = { ...currentBody, text: plainFallback }
+        delete currentBody.parse_mode
+        const retryPlain = await callTg<T>(this.d.fetch, token, method, currentBody)
+        if (retryPlain.ok) return retryPlain
+        if (method === 'editMessageText' && /message is not modified/i.test(retryPlain.description ?? '')) return { ok: true }
       }
       const retryAfter = Number(res.parameters?.retry_after ?? 0)
       if (retryAfter > 0 && attempt + 1 < maxAttempts) {
@@ -446,14 +477,25 @@ export class TelegramBridge {
       const markupKey = JSON.stringify(markup ?? null)
       const existingId = slot.messageIds[i]
       if (existingId && slot.sentChunks[i] === chunks[i] && slot.sentMarkups[i] === markupKey) continue
+      const html = toTelegramHtml(chunks[i])
+      const useHtml = html.length <= 4000
+      const renderedText = useHtml ? html : chunks[i]
       try {
         if (existingId) {
-          const res = await this.callWithRetry(token, slot, isTerminal, 'editMessageText', {
-            chat_id: chatId,
-            message_id: existingId,
-            text: chunks[i],
-            ...(markup ? { reply_markup: markup } : {})
-          })
+          const res = await this.callWithRetry(
+            token,
+            slot,
+            isTerminal,
+            'editMessageText',
+            {
+              chat_id: chatId,
+              message_id: existingId,
+              text: renderedText,
+              ...(useHtml ? { parse_mode: 'HTML' } : {}),
+              ...(markup ? { reply_markup: markup } : {})
+            },
+            chunks[i]
+          )
           if (res?.ok) {
             slot.sentChunks[i] = chunks[i]
             slot.sentMarkups[i] = markupKey
@@ -461,12 +503,20 @@ export class TelegramBridge {
             hadFailure = true
           }
         } else {
-          const res = await this.callWithRetry<TgMessage>(token, slot, isTerminal, 'sendMessage', {
-            chat_id: chatId,
-            text: chunks[i],
-            ...(i === 0 && slot.replyToMessageId ? { reply_to_message_id: slot.replyToMessageId } : {}),
-            ...(markup ? { reply_markup: markup } : {})
-          })
+          const res = await this.callWithRetry<TgMessage>(
+            token,
+            slot,
+            isTerminal,
+            'sendMessage',
+            {
+              chat_id: chatId,
+              text: renderedText,
+              ...(useHtml ? { parse_mode: 'HTML' } : {}),
+              ...(i === 0 && slot.replyToMessageId ? { reply_to_message_id: slot.replyToMessageId } : {}),
+              ...(markup ? { reply_markup: markup } : {})
+            },
+            chunks[i]
+          )
           if (res?.ok && res.result?.message_id) {
             slot.messageIds[i] = res.result.message_id
             slot.sentChunks[i] = chunks[i]

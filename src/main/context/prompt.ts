@@ -201,8 +201,12 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
             ? [
                 `Continue the SAME unfinished function/block "${p.codeWalk.blockTitle ?? 'Block'}" seamlessly from line [${p.codeWalk.startLine}] through [${p.codeWalk.endLine}] in <project_code>.`,
                 'DO NOT output any heading, divider ("---"), greeting, "🇺🇦 Суть", "🇸🇰 Як сказати", "🔍 Кожен рядок", or glossary.',
-                `Output ONLY one bullet per EVERY line present in <project_code> (${p.codeWalk.startLine}..${p.codeWalk.endLine}) in ascending order (silently skip blank lines omitted from <project_code> without writing "not visible"). Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY line:`,
-                `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
+                lang === 'uk'
+                  ? `Output ONLY one bullet per EVERY line present in <project_code> (${p.codeWalk.startLine}..${p.codeWalk.endLine}) in ascending order (silently skip blank lines omitted from <project_code> without writing "not visible"). Write ONE short Ukrainian explanation per line — NO parenthesized duplicate:`
+                  : `Output ONLY one bullet per EVERY line present in <project_code> (${p.codeWalk.startLine}..${p.codeWalk.endLine}) in ascending order (silently skip blank lines omitted from <project_code> without writing "not visible"). Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY line:`,
+                lang === 'uk'
+                  ? `- [<num>] \`exact line code\` -> коротке пояснення українською`
+                  : `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
               ].join('\n')
             : [
                 p.codeWalk
@@ -214,15 +218,19 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
                   ? `#### ${p.codeWalk.blockIndex ?? 1}/${p.codeWalk.totalBlocks ?? 1} — ${p.codeWalk.blockTitle ?? 'Block'} (${p.codeWalk.docName}, рядки ${p.codeWalk.blockStartLine ?? p.codeWalk.startLine}–${p.codeWalk.blockEndLine ?? p.codeWalk.endLine})`
                   : '#### <Block/Function name> (<file>, рядки <start>–<end>)',
                 '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this function/block does.',
-                `- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`,
+                ...(lang === 'uk' ? [] : [`- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`]),
                 '- **🔍 Кожен рядок:**',
-                `One bullet per EVERY line present in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] through [${p.codeWalk?.endLine ?? '<end>'}] inclusive (silently skip blank lines omitted from <project_code> without writing "not visible", and NEVER collapse multiple lines into a range like [31-43]). Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
-                `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
+                lang === 'uk'
+                  ? `One bullet per EVERY line present in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] through [${p.codeWalk?.endLine ?? '<end>'}] inclusive (silently skip blank lines omitted from <project_code> without writing "not visible", and NEVER collapse multiple lines into a range like [31-43]). Write ONE concise Ukrainian explanation per line — do NOT repeat the explanation in parentheses:`
+                  : `One bullet per EVERY line present in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] through [${p.codeWalk?.endLine ?? '<end>'}] inclusive (silently skip blank lines omitted from <project_code> without writing "not visible", and NEVER collapse multiple lines into a range like [31-43]). Write BOTH ${LANG_NAME[lang]} AND Ukrainian in parentheses on EVERY single line:`,
+                lang === 'uk'
+                  ? `- [<num>] \`exact line code\` -> коротке пояснення українською`
+                  : `- [<num>] \`exact line code\` -> short explanation in ${LANG_NAME[lang]} (коротке пояснення українською)`
               ].join('\n')
           : isWalk && p.kind === 'points'
             ? `Write 3–5 likely mentor follow-up questions about these lines (` +
               `• **Питання:** ... -> **Відповідь:** ... [file:line]` +
-              ` in ${LANG_NAME[lang]} with short Ukrainian gloss), instead of repeating the walkthrough.`
+              `${lang === 'uk' ? ' in Ukrainian' : ` in ${LANG_NAME[lang]} with short Ukrainian gloss`}), instead of repeating the walkthrough.`
             : FORMAT[p.kind as Exclude<AnswerKind, 'screen'>]
     }`
   ]

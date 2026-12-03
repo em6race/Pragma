@@ -5,6 +5,7 @@ import { useSettingsFeed, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import { pretty } from '../lib/keys'
 import { bulletLines, Markdown, MarkdownInline } from '../lib/md'
+import { extractSpokenTail, matchSpokenLine, type AutoScrollMode } from '../lib/teleprompter'
 import { WaitingCard } from './WaitingCard'
 
 const COMPACT_MIN = 120
@@ -88,9 +89,12 @@ export function Overlay() {
   if (settings) setLang(settings.uiLang)
   const [tab, setTab] = useState<'answer' | 'code' | 'questions'>('answer')
   const [compactView, setCompactView] = useState(false)
+  const [autoScroll, setAutoScroll] = useState<AutoScrollMode>('voice')
+  const [manualPause, setManualPause] = useState(false)
   const [copied, setCopied] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
+  const activeCursor = useRef(-1)
   const expandedNow = settings?.overlay.expanded ?? false
   const ready = !!(snap && settings)
 
@@ -123,7 +127,14 @@ export function Overlay() {
     document.documentElement.style.setProperty('--bg-alpha', String(settings.overlay.opacity))
   }, [settings])
 
-  useEffect(() => km.onScroll((dir) => body.current?.scrollBy({ top: dir * 56, behavior: 'smooth' })), [])
+  useEffect(
+    () =>
+      km.onScroll((dir) => {
+        setManualPause(true)
+        body.current?.scrollBy({ top: dir * 56, behavior: 'smooth' })
+      }),
+    []
+  )
 
   const a = snap?.answers ?? {}
   const say = a.say ?? a.screen
@@ -141,19 +152,107 @@ export function Overlay() {
     const combined = [say?.text, deep?.text].filter(Boolean).join('\n')
     return sections.length >= 2 || codes.length > 0 || (combined.match(/^\s*-\s*\[\d+\]/gm)?.length ?? 0) >= 4
   }, [say?.text, deep?.text, sections.length, codes.length])
+  const scrollElementIntoView = (target: HTMLElement | undefined, topRatio = 0.24) => {
+    const bodyEl = body.current
+    if (!bodyEl || !target) return
+    const bodyRect = bodyEl.getBoundingClientRect()
+    const targetRect = target.getBoundingClientRect()
+    const navPad = 42
+    const desiredTop = Math.max(navPad, Math.round(bodyEl.clientHeight * topRatio))
+    const delta = targetRect.top - bodyRect.top - desiredTop
+    if (Math.abs(delta) > 8) bodyEl.scrollBy({ top: delta, behavior: 'smooth' })
+  }
   const scrollToSection = (index: number) => {
-    const headings = inner.current?.querySelectorAll('h4')
-    const target = headings?.[index] as HTMLElement | undefined
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const headings = inner.current?.querySelectorAll<HTMLElement>('h4')
+    scrollElementIntoView(headings?.[index], 0.08)
   }
 
   const q = snap?.activeQuestion
   useEffect(() => {
     if (q?.questionId) {
       setTab('answer')
+      setManualPause(false)
+      activeCursor.current = -1
+      inner.current?.querySelectorAll('.ov-active-line').forEach((n) => n.classList.remove('ov-active-line'))
       body.current?.scrollTo({ top: 0 })
     }
   }, [q?.questionId])
+
+  const spokenTail = useMemo(
+    () => (snap ? extractSpokenTail(snap.segments, snap.partial.user) : ''),
+    [snap?.segments, snap?.partial.user]
+  )
+
+  const clearActiveLine = () => {
+    inner.current?.querySelectorAll('.ov-active-line').forEach((n) => n.classList.remove('ov-active-line'))
+  }
+
+  // Voice teleprompter sync: follows where the user is currently speaking/explaining in code or notes.
+  useEffect(() => {
+    if (autoScroll !== 'voice' || manualPause || (expandedNow && tab !== 'answer')) {
+      clearActiveLine()
+      return
+    }
+    if (!spokenTail) return
+    const root = inner.current
+    if (!root) return
+    const items = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        '.ov-say .md li, .ov-say .md h4, .ov-say .md p, .ov-points > li, .ov-deep .md li, .ov-deep .md h4, .ov-deep .md p'
+      )
+    )
+    if (!items.length) return
+    const matched = matchSpokenLine(
+      spokenTail,
+      items.map((el) => el.textContent ?? ''),
+      activeCursor.current
+    )
+    if (matched == null) return
+    activeCursor.current = matched
+    clearActiveLine()
+    const target = items[matched]
+    target.classList.add('ov-active-line')
+    scrollElementIntoView(target, 0.25)
+  }, [autoScroll, manualPause, expandedNow, tab, spokenTail, say?.text, deep?.text, compactView])
+
+  // Smooth continuous teleprompter pace for silent reading without a microphone.
+  useEffect(() => {
+    if (autoScroll !== 'pace' || manualPause || (expandedNow && tab !== 'answer')) return
+    const el = body.current
+    if (!el) return
+    let raf = 0
+    let last = performance.now()
+    let acc = 0
+    const PX_PER_SEC = 22
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000)
+      last = now
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
+        acc += dt * PX_PER_SEC
+        if (acc >= 1) {
+          const step = Math.floor(acc)
+          acc -= step
+          el.scrollTop += step
+        }
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [autoScroll, manualPause, expandedNow, tab, say?.text, deep?.text])
+
+  // While the answer is still streaming and the user hasn't scrolled away or spoken earlier lines, gently follow new lines.
+  useEffect(() => {
+    if (autoScroll === 'off' || manualPause || (expandedNow && tab !== 'answer')) return
+    if (say?.status !== 'streaming' && deep?.status !== 'streaming') return
+    if (activeCursor.current >= 0) return
+    const el = body.current
+    if (!el) return
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (distFromBottom < 140) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    }
+  }, [autoScroll, manualPause, expandedNow, tab, say?.text, say?.status, deep?.text, deep?.status])
 
   if (!snap || !settings || !init) return null
   const expanded = settings.overlay.expanded
@@ -178,6 +277,29 @@ export function Overlay() {
     await api.overlay.expand(!expanded)
     await api.overlay.fit(expanded ? 230 : 560)
   }
+
+  const showNav = hasRichCode || fullAnswer.split('\n').length >= 4 || fullAnswer.length > 220
+  const cycleAutoScroll = () => {
+    if (manualPause) {
+      setManualPause(false)
+      return
+    }
+    setAutoScroll((m) => (m === 'voice' ? 'pace' : m === 'pace' ? 'off' : 'voice'))
+  }
+  const autoScrollLabel = manualPause
+    ? `⏸ ${t('Пауза')}`
+    : autoScroll === 'voice'
+      ? t('🎙 Авто')
+      : autoScroll === 'pace'
+        ? t('▶ Суфлёр')
+        : t('Автоскролл: выкл')
+  const autoScrollTitle = manualPause
+    ? t('Автоскролл на паузе — нажмите, чтобы продолжить')
+    : autoScroll === 'voice'
+      ? t('Автоскролл за вашей речью в микрофон (нажмите: Голос → Суфлёр → Выкл)')
+      : autoScroll === 'pace'
+        ? t('Плавный автоскролл текста без микрофона (нажмите: Суфлёр → Выкл → Голос)')
+        : t('Включить автоскролл за речью')
 
   return (
     <div className={`ov ${expanded ? 'expanded' : ''}`}>
@@ -241,7 +363,13 @@ export function Overlay() {
         </nav>
       )}
 
-      <div className="ov-body" ref={body}>
+      <div
+        className="ov-body"
+        ref={body}
+        onWheel={(e) => {
+          if (Math.abs(e.deltaY) >= 2) setManualPause(true)
+        }}
+      >
         <div ref={inner}>
           {snap.budgetBlocked && (
             <div className="ov-alert">
@@ -265,29 +393,49 @@ export function Overlay() {
                 </div>
               )}
               {!q && live && <div className="ov-q faint">{live}</div>}
-              {hasRichCode && (
+              {showNav && (
                 <div className="ov-code-nav">
-                  {sections.slice(0, 6).map((sec, idx) => (
-                    <button key={idx} className="ov-pill" title={sec} onClick={() => scrollToSection(idx)}>
-                      {sec.length > 22 ? `${sec.slice(0, 21)}…` : sec}
-                    </button>
-                  ))}
+                  {hasRichCode &&
+                    sections.slice(0, 6).map((sec, idx) => (
+                      <button key={idx} className="ov-pill" title={sec} onClick={() => scrollToSection(idx)}>
+                        {sec.length > 22 ? `${sec.slice(0, 21)}…` : sec}
+                      </button>
+                    ))}
                   <span className="grow" />
-                  <button className={`ov-pill ${compactView ? 'on' : ''}`} onClick={() => setCompactView((v) => !v)}>
-                    {compactView ? t('С кодом') : t('Только 🇺🇦 / кратко')}
+                  <button
+                    className={`ov-pill ${autoScroll !== 'off' && !manualPause ? 'on' : ''}`}
+                    title={autoScrollTitle}
+                    onClick={cycleAutoScroll}
+                  >
+                    {autoScrollLabel}
                   </button>
+                  {hasRichCode && (
+                    <button className={`ov-pill ${compactView ? 'on' : ''}`} onClick={() => setCompactView((v) => !v)}>
+                      {compactView ? t('С кодом') : t('Только 🇺🇦 / кратко')}
+                    </button>
+                  )}
                   {expanded && codes.length > 0 && (
                     <button className="ov-pill" onClick={() => setTab('code')}>
                       {t('Код')} ({codes.length})
                     </button>
                   )}
-                  <button className="ov-pill" title={t('Наверх')} onClick={() => body.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
+                  <button
+                    className="ov-pill"
+                    title={t('Наверх')}
+                    onClick={() => {
+                      setManualPause(true)
+                      body.current?.scrollTo({ top: 0, behavior: 'smooth' })
+                    }}
+                  >
                     ↑
                   </button>
                   <button
                     className="ov-pill"
                     title={t('Вниз')}
-                    onClick={() => body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' })}
+                    onClick={() => {
+                      setManualPause(true)
+                      body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' })
+                    }}
                   >
                     ↓
                   </button>

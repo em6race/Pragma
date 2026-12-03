@@ -20,7 +20,7 @@ import type {
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
 import { buildPrompt } from '../context/prompt'
-import { Bm25Index, extractCodeSlice, extractFunctionBlock, retrieveKnowledge, type Chunk } from '../context/retrieval'
+import { Bm25Index, extractCodeSlice, extractFunctionBlock, extractProjectSymbols, retrieveKnowledge, type Chunk } from '../context/retrieval'
 import type { ProviderAdapter } from '../providers/adapter'
 import { appError, ProviderError, toAppError } from '../providers/errors'
 import { runStream } from '../providers/runner'
@@ -42,7 +42,7 @@ export interface SessionDeps {
   db: Db
   profile(): Profile
   resolve(role: ModelRole): ResolvedTarget | null
-  fallback(role: ModelRole, excludeProviderId: string, excludeModels?: Set<string>): ResolvedTarget | null
+  fallback(role: ModelRole, excludeProviderId: string, excludeModels?: Set<string>, preferSameProvider?: boolean): ResolvedTarget | null
   budget: BudgetManager
   newId(): string
   now(): number
@@ -806,16 +806,17 @@ export class SessionManager {
           this.d.emit()
         }
       } else {
-        knowledge = retrieveKnowledge(this.index, this.allChunks, q.text, wholeReq ? 16 : 6, wholeReq, contextHint)
+        knowledge = retrieveKnowledge(this.index, this.allChunks, q.text, 14, wholeReq, contextHint)
         if (kind === 'say') this.snap.walkProgress = null
       }
     } else {
-      knowledge = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, 6, false, contextHint) : []
+      knowledge = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, 14, false, contextHint) : []
       if (kind === 'say' && this.snap.walkProgress) {
         this.snap.walkProgress = null
         this.d.emit()
       }
     }
+    const projectSymbols = this.allChunks.length ? extractProjectSymbols(this.allChunks) : []
     const wholeCode = Boolean(codeWalk || wholeReq)
     const buildSlicePrompt = (sliceKnowledge: Chunk[], walkMeta: typeof codeWalk, withScreen: boolean) =>
       buildPrompt({
@@ -832,6 +833,7 @@ export class SessionManager {
           .slice(-8)
           .map((h) => h.text),
         knowledge: sliceKnowledge,
+        projectSymbols,
         wholeCode,
         sessionMode: this.sessionMode,
         codeWalk: walkMeta,
@@ -856,7 +858,7 @@ export class SessionManager {
     const tried = new Set<string>(this.cooledDown.keys())
     let target: ResolvedTarget = initial
     if (tried.has(`${initial.cfg.id}/${initial.model}`)) {
-      const pre = this.d.fallback(role, initial.cfg.id, tried)
+      const pre = this.d.fallback(role, initial.cfg.id, tried, true)
       const now = this.d.settings()
       if (pre && (pre.isLocal || (now.consent.cloud && !now.offline))) {
         target = pre
@@ -1012,9 +1014,10 @@ export class SessionManager {
           this.finish({ ...ev, text, status: this.board.isActive(q.questionId, q.revision) ? 'cancelled' : 'stale', error: err }, publish)
           return
         }
+        const preferSameProvider = err.code !== 'network'
         const candidate =
           switches < 5 && !rawText && ['timeout', 'server', 'rate_limit', 'quota', 'network', 'not_found'].includes(err.code)
-            ? this.d.fallback(role, target.cfg.id, tried)
+            ? this.d.fallback(role, target.cfg.id, tried, preferSameProvider)
             : null
         if (['quota', 'rate_limit', 'timeout', 'server', 'network', 'not_found'].includes(err.code)) {
           const ttl =
@@ -1024,9 +1027,11 @@ export class SessionManager {
                 ? 600_000
                 : err.code === 'rate_limit'
                   ? Math.max(15_000, Math.min(90_000, err.retryAfterMs ?? 45_000))
-                  : err.code === 'network'
-                    ? 60_000
-                    : 180_000
+                  : err.code === 'server'
+                    ? 25_000
+                    : err.code === 'timeout'
+                      ? 45_000
+                      : 60_000
           this.cooledDown.set(`${target.cfg.id}/${target.model}`, this.d.now() + ttl)
         }
         // I apply the cloud consent gate to the fallback too: a local failure must not leak CV and transcript to the cloud.
@@ -1036,11 +1041,20 @@ export class SessionManager {
         this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
         if (fb) {
           this.notice(
-            t('{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.', {
-              label: target.cfg.label,
-              message: err.message,
-              label2: fb.cfg.label
-            })
+            fb.cfg.id === target.cfg.id
+              ? t('{label}: {message}. Переключено на модель {model2} (вместо {model}).', {
+                  label: target.cfg.label,
+                  message: err.message,
+                  model2: fb.model,
+                  model: target.model
+                })
+              : t('{label} ({model}): {message}. Переключено на {label2} ({model2}) — вы разрешили его как запасной.', {
+                  label: target.cfg.label,
+                  model: target.model,
+                  message: err.message,
+                  label2: fb.cfg.label,
+                  model2: fb.model
+                })
           )
           target = fb
           switches++

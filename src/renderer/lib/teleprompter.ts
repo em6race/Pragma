@@ -1,4 +1,4 @@
-export type AutoScrollMode = 'voice' | 'pace' | 'off'
+export type AutoScrollMode = 'screen' | 'voice' | 'pace' | 'off'
 
 interface ItemFeatures {
   lineNums: Set<string>
@@ -8,6 +8,7 @@ interface ItemFeatures {
 
 const IDENT_RE = /[a-zA-Z_][a-zA-Z0-9_]{2,}/g
 const LINE_NUM_RE = /(?:\[(\d+)\]|(?:^|[\s(])L(\d+)\b)/gi
+const SCREEN_GUTTER_NUM_RE = /(?:^|[\s|:\[\]()L])(\d{1,5})(?=\s|:|\||\]|\)|$)/gm
 const WORD_RE = /[\p{L}\p{N}_]+/gu
 
 function normalizeWords(text: string): string[] {
@@ -107,4 +108,69 @@ export function matchSpokenLine(speech: string, itemTexts: string[], cursor: num
   }
 
   return bestIdx
+}
+
+/**
+ * Matches a full screen OCR snapshot (terminal / IDE viewport containing ~20-35 lines of code)
+ * against rendered cheat-sheet items and anchors to the upper visible matching cluster.
+ */
+export function matchScreenLine(ocrText: string, itemTexts: string[], cursor: number): number | null {
+  if (!ocrText.trim() || !itemTexts.length) return null
+
+  const lower = ocrText.toLowerCase()
+  const screenIdents = new Set((lower.match(IDENT_RE) ?? []).map((s) => s.toLowerCase()))
+  const screenWords = new Set(normalizeWords(lower))
+  const gutterNums = new Set<string>()
+  for (const m of ocrText.matchAll(SCREEN_GUTTER_NUM_RE)) {
+    if (m[1]) gutterNums.add(m[1])
+  }
+
+  if (!screenIdents.size && !screenWords.size && !gutterNums.size) return null
+
+  const scores = itemTexts.map((raw) => {
+    const feat = extractItemFeatures(raw)
+    let identHits = 0
+    for (const rawId of raw.match(IDENT_RE) ?? []) {
+      const id = rawId.toLowerCase()
+      if (!screenIdents.has(id)) continue
+      const isUniqueSymbol = id.includes('_') || /\d/.test(id) || /[a-z][A-Z]/.test(rawId)
+      if (isUniqueSymbol) identHits += 3.0
+      else if (id.length >= 4) identHits += 1.1
+    }
+
+    let wordHits = 0
+    for (const w of feat.words) {
+      if (screenWords.has(w)) wordHits += 0.9
+    }
+
+    let lineNumHit = 0
+    for (const num of feat.lineNums) {
+      if (gutterNums.has(num)) lineNumHit += 3.2
+    }
+
+    // Require either solid code-token evidence (>= 2.2) or a line-number match corroborated by code words/tokens.
+    const textScore = identHits + Math.min(wordHits, 3.6)
+    if (textScore >= 2.2) return textScore + lineNumHit
+    if (lineNumHit > 0 && textScore >= 0.9) return textScore + lineNumHit
+    return 0
+  })
+
+  // Anchor to the start of the strongest contiguous matching cluster so the visible block stays top-to-bottom.
+  let bestClusterStart: number | null = null
+  let bestClusterScore = 0
+  for (let i = 0; i < scores.length; i++) {
+    if (scores[i] <= 0) continue
+    let cluster = scores[i]
+    for (let j = i + 1; j < Math.min(scores.length, i + 4); j++) {
+      if (scores[j] <= 0) break
+      cluster += scores[j] * 0.65
+    }
+    if (cursor >= 0 && Math.abs(i - cursor) <= 2) cluster += 0.25
+    if (cluster > bestClusterScore) {
+      bestClusterScore = cluster
+      bestClusterStart = i
+    }
+  }
+
+  return bestClusterStart
 }

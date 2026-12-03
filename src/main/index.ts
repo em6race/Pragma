@@ -66,7 +66,7 @@ import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
 import { qaDataDir } from './qaData'
 import { Ocr } from './screen/ocr'
-import { captureAutoScreenContext, captureDisplayPng, dispatchScreenImage, SCREEN_DENIED } from './screen/capture'
+import { captureAutoScreenContext, captureDisplayPng, captureScreenSync, dispatchScreenImage, SCREEN_DENIED } from './screen/capture'
 import { msgStatus, SessionManager } from './session/manager'
 import { SpeechSettler } from './session/settle'
 import { Db } from './storage/db'
@@ -1061,6 +1061,7 @@ function registerIpc(): void {
     const b = overlay.getBounds()
     overlay.setBounds({ ...b, height: Math.max(120, Math.min(900, Math.round(h))) })
   })
+  handle('km:overlay:syncScreen', (prevHash?: string) => captureScreenSync(screenCtx(), prevHash))
   handle('km:copy', (text: string) => {
     clipboard.writeText(text)
   })
@@ -1114,7 +1115,7 @@ function registerIpc(): void {
     const prof = db.listProfiles().find((p) => p.id === profileId)
     if (prof && prof.projectDir !== cleanDir) db.upsertProfile({ ...prof, projectDir: cleanDir })
     if (res.vocab.length) {
-      const merged = [...new Set([...s().asr.vocabulary, ...res.vocab])].slice(0, 60)
+      const merged = [...new Set([...res.vocab, ...s().asr.vocabulary])].slice(0, 100)
       settings.patch({ asr: { vocabulary: merged } })
       asr.setConfig(asrConfig())
       broadcast('km:settings', s())
@@ -1343,7 +1344,7 @@ app.whenReady().then(() => {
     db,
     profile,
     resolve: (role) => registry.resolve(role, s()),
-    fallback: (role, exclude, excludeModels) => registry.fallback(role, exclude, s(), excludeModels),
+    fallback: (role, exclude, excludeModels, preferSameProvider) => registry.fallback(role, exclude, s(), excludeModels, preferSameProvider),
     budget,
     newId: () => randomUUID(),
     now: Date.now,

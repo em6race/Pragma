@@ -24,6 +24,7 @@ import type {
   SessionMode,
   SessionSummary,
   Settings,
+  ScreenSyncResult,
   Source,
   ShortcutAction,
   ShortcutResult,
@@ -139,7 +140,8 @@ export const api = {
   overlay: {
     toggle: () => call<void>('km:overlay:toggle'),
     expand: (v: boolean) => call<void>('km:overlay:expand', v),
-    fit: (h: number) => call<void>('km:overlay:fit', h)
+    fit: (h: number) => call<void>('km:overlay:fit', h),
+    syncScreen: (prevHash?: string) => call<ScreenSyncResult>('km:overlay:syncScreen', prevHash)
   },
   copy: (text: string) => call<void>('km:copy', text),
   screen: {

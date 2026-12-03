@@ -210,6 +210,9 @@ export function scanProjectDir(dirPath: string, maxFiles = 400): { docs: Project
     }
     if (chunks.length) docs.push({ name: rel, chunks })
     vocabSet.add(rel.split('/').pop() || rel)
+    for (const sig of raw.matchAll(/^\s*(?:async\s+)?(?:def|class|function|func|fn)\s+([A-Za-z_][A-Za-z0-9_]{2,32})/gm)) {
+      if (vocabSet.size < 140) vocabSet.add(sig[1])
+    }
     for (const m of raw.match(/\b[A-Za-z_][A-Za-z0-9_]{3,32}\b/g) ?? []) {
       if (vocabSet.size < 140) vocabSet.add(m)
     }

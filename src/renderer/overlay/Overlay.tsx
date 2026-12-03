@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AnswerEvent, AppSnapshot, ConvState, Lang, Settings } from '@shared/types'
+import type { AnswerEvent, AppSnapshot, ConvState, Settings } from '@shared/types'
 import { api, km } from '../lib/api'
 import { useSettingsFeed, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import { pretty } from '../lib/keys'
 import { bulletLines, Markdown, MarkdownInline } from '../lib/md'
-import { extractSpokenTail, matchSpokenLine, type AutoScrollMode } from '../lib/teleprompter'
+import { extractSpokenTail, matchScreenLine, matchSpokenLine, type AutoScrollMode } from '../lib/teleprompter'
 import { WaitingCard } from './WaitingCard'
 
 const COMPACT_MIN = 120
@@ -81,7 +81,10 @@ export function Overlay() {
     build?: string
   } | null>(null)
   useEffect(() => {
-    void api.state().then((s) => setInit({ snap: s.snapshot, settings: s.settings, version: s.version, build: s.build }))
+    void api.state().then((s) => {
+      setInit({ snap: s.snapshot, settings: s.settings, version: s.version, build: s.build })
+      if (!s.settings.consent.screen) setAutoScroll('voice')
+    })
   }, [])
   const snap = useSnapshot(init?.snap ?? null)
   const [settings] = useSettingsFeed(init?.settings ?? null)
@@ -89,12 +92,14 @@ export function Overlay() {
   if (settings) setLang(settings.uiLang)
   const [tab, setTab] = useState<'answer' | 'code' | 'questions'>('answer')
   const [compactView, setCompactView] = useState(false)
-  const [autoScroll, setAutoScroll] = useState<AutoScrollMode>('voice')
+  const [secMenuOpen, setSecMenuOpen] = useState(false)
+  const [autoScroll, setAutoScroll] = useState<AutoScrollMode>('screen')
   const [manualPause, setManualPause] = useState(false)
   const [copied, setCopied] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const activeCursor = useRef(-1)
+  const lastScreenHash = useRef<string | undefined>(undefined)
   const expandedNow = settings?.overlay.expanded ?? false
   const ready = !!(snap && settings)
 
@@ -171,8 +176,10 @@ export function Overlay() {
   useEffect(() => {
     if (q?.questionId) {
       setTab('answer')
+      setSecMenuOpen(false)
       setManualPause(false)
       activeCursor.current = -1
+      lastScreenHash.current = undefined
       inner.current?.querySelectorAll('.ov-active-line').forEach((n) => n.classList.remove('ov-active-line'))
       body.current?.scrollTo({ top: 0 })
     }
@@ -187,32 +194,81 @@ export function Overlay() {
     inner.current?.querySelectorAll('.ov-active-line').forEach((n) => n.classList.remove('ov-active-line'))
   }
 
-  // Voice teleprompter sync: follows where the user is currently speaking/explaining in code or notes.
-  useEffect(() => {
-    if (autoScroll !== 'voice' || manualPause || (expandedNow && tab !== 'answer')) {
-      clearActiveLine()
-      return
-    }
-    if (!spokenTail) return
+  const collectRenderItems = (): HTMLElement[] => {
     const root = inner.current
-    if (!root) return
-    const items = Array.from(
+    if (!root) return []
+    return Array.from(
       root.querySelectorAll<HTMLElement>(
         '.ov-say .md li, .ov-say .md h4, .ov-say .md p, .ov-points > li, .ov-deep .md li, .ov-deep .md h4, .ov-deep .md p'
       )
     )
+  }
+
+  const applyMatchedLine = (items: HTMLElement[], matched: number | null, topRatio = 0.25) => {
+    if (matched == null || !items[matched]) return
+    activeCursor.current = matched
+    clearActiveLine()
+    const target = items[matched]
+    target.classList.add('ov-active-line')
+    scrollElementIntoView(target, topRatio)
+  }
+
+  // Screen teleprompter sync: polls lightweight local screen OCR when screen pixels change.
+  const hasAnswerContent = Boolean(say?.text || deep?.text || a.points?.text)
+  useEffect(() => {
+    if (autoScroll !== 'screen' || manualPause || (expandedNow && tab !== 'answer') || !hasAnswerContent) return
+    let cancelled = false
+    let busy = false
+
+    const syncOnce = async () => {
+      if (cancelled || busy) return
+      busy = true
+      try {
+        const res = await api.overlay.syncScreen(lastScreenHash.current)
+        if (cancelled) return
+        if (!res.ok) {
+          if (res.reason === 'consent' || res.reason === 'ocr') setAutoScroll('voice')
+          return
+        }
+        lastScreenHash.current = res.hash
+        if (!res.changed) return
+        const items = collectRenderItems()
+        if (!items.length) return
+        const matched = matchScreenLine(
+          res.ocrText,
+          items.map((el) => el.textContent ?? ''),
+          activeCursor.current
+        )
+        applyMatchedLine(items, matched, 0.14)
+      } finally {
+        busy = false
+      }
+    }
+
+    const firstTimer = setTimeout(() => void syncOnce(), 700)
+    const interval = setInterval(() => void syncOnce(), 2200)
+    return () => {
+      cancelled = true
+      clearTimeout(firstTimer)
+      clearInterval(interval)
+    }
+  }, [autoScroll, manualPause, expandedNow, tab, hasAnswerContent, say?.text, deep?.text, compactView])
+
+  // Voice teleprompter sync: refines or follows where the user is currently speaking in real time.
+  useEffect(() => {
+    if ((autoScroll !== 'voice' && autoScroll !== 'screen') || manualPause || (expandedNow && tab !== 'answer')) {
+      if (autoScroll === 'off' || manualPause) clearActiveLine()
+      return
+    }
+    if (!spokenTail) return
+    const items = collectRenderItems()
     if (!items.length) return
     const matched = matchSpokenLine(
       spokenTail,
       items.map((el) => el.textContent ?? ''),
       activeCursor.current
     )
-    if (matched == null) return
-    activeCursor.current = matched
-    clearActiveLine()
-    const target = items[matched]
-    target.classList.add('ov-active-line')
-    scrollElementIntoView(target, 0.25)
+    applyMatchedLine(items, matched, 0.25)
   }, [autoScroll, manualPause, expandedNow, tab, spokenTail, say?.text, deep?.text, compactView])
 
   // Smooth continuous teleprompter pace for silent reading without a microphone.
@@ -284,22 +340,31 @@ export function Overlay() {
       setManualPause(false)
       return
     }
-    setAutoScroll((m) => (m === 'voice' ? 'pace' : m === 'pace' ? 'off' : 'voice'))
+    setAutoScroll((m) => {
+      if (m === 'screen') return 'voice'
+      if (m === 'voice') return 'pace'
+      if (m === 'pace') return 'off'
+      return settings.consent.screen ? 'screen' : 'voice'
+    })
   }
   const autoScrollLabel = manualPause
     ? `⏸ ${t('Пауза')}`
-    : autoScroll === 'voice'
-      ? t('🎙 Авто')
-      : autoScroll === 'pace'
-        ? t('▶ Суфлёр')
-        : t('Автоскролл: выкл')
+    : autoScroll === 'screen'
+      ? t('👁 Экран')
+      : autoScroll === 'voice'
+        ? t('🎙 Авто')
+        : autoScroll === 'pace'
+          ? t('▶ Суфлёр')
+          : t('Автоскролл: выкл')
   const autoScrollTitle = manualPause
     ? t('Автоскролл на паузе — нажмите, чтобы продолжить')
-    : autoScroll === 'voice'
-      ? t('Автоскролл за вашей речью в микрофон (нажмите: Голос → Суфлёр → Выкл)')
-      : autoScroll === 'pace'
-        ? t('Плавный автоскролл текста без микрофона (нажмите: Суфлёр → Выкл → Голос)')
-        : t('Включить автоскролл за речью')
+    : autoScroll === 'screen'
+      ? t('Автоскролл по снимкам экрана + речи (нажмите: Экран → Голос → Суфлёр → Выкл)')
+      : autoScroll === 'voice'
+        ? t('Автоскролл за вашей речью в микрофон (нажмите: Голос → Суфлёр → Выкл)')
+        : autoScroll === 'pace'
+          ? t('Плавный автоскролл текста без микрофона (нажмите: Суфлёр → Выкл → Голос)')
+          : t('Включить автоскролл за речью')
 
   return (
     <div className={`ov ${expanded ? 'expanded' : ''}`}>
@@ -312,18 +377,6 @@ export function Overlay() {
           </span>
         )}
         <span className="grow" />
-        <select
-          className="ov-lang"
-          title={t('Язык речи')}
-          value={settings.asr.language}
-          onChange={(e) => void api.patchSettings({ asr: { language: e.target.value as 'auto' | Lang } })}
-        >
-          <option value="sk">SK</option>
-          <option value="uk">UK</option>
-          <option value="auto">Auto</option>
-          <option value="ru">RU</option>
-          <option value="en">EN</option>
-        </select>
         {fullAnswer && (
           <button
             className="ov-btn"
@@ -395,12 +448,49 @@ export function Overlay() {
               {!q && live && <div className="ov-q faint">{live}</div>}
               {showNav && (
                 <div className="ov-code-nav">
-                  {hasRichCode &&
-                    sections.slice(0, 6).map((sec, idx) => (
-                      <button key={idx} className="ov-pill" title={sec} onClick={() => scrollToSection(idx)}>
-                        {sec.length > 22 ? `${sec.slice(0, 21)}…` : sec}
+                  {hasRichCode && sections.length > 0 && (
+                    <div
+                      className="ov-sec-strip"
+                      onWheel={(e) => {
+                        if (Math.abs(e.deltaY) > 0) {
+                          e.stopPropagation()
+                          e.currentTarget.scrollLeft += e.deltaY
+                        }
+                      }}
+                    >
+                      {sections.map((sec, idx) => (
+                        <button key={idx} className="ov-pill" title={sec} onClick={() => scrollToSection(idx)}>
+                          {sec.length > 22 ? `${sec.slice(0, 21)}…` : sec}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {hasRichCode && sections.length > 6 && (
+                    <div className="ov-sec-menu-wrap">
+                      <button
+                        className={`ov-pill ${secMenuOpen ? 'on' : ''}`}
+                        onClick={() => setSecMenuOpen((v) => !v)}
+                      >
+                        {t('Разделы ({n})', { n: sections.length })} ▾
                       </button>
-                    ))}
+                      {secMenuOpen && (
+                        <div className="ov-sec-menu">
+                          {sections.map((sec, idx) => (
+                            <button
+                              key={idx}
+                              className="ov-sec-menu-item"
+                              onClick={() => {
+                                scrollToSection(idx)
+                                setSecMenuOpen(false)
+                              }}
+                            >
+                              {idx + 1}. {sec}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <span className="grow" />
                   <button
                     className={`ov-pill ${autoScroll !== 'off' && !manualPause ? 'on' : ''}`}

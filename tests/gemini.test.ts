@@ -103,13 +103,26 @@ describe('how much a Gemini model is asked to think', () => {
     expect(thinkingOptions('gemini-2.5-flash', 220)).toEqual([{ thinkingBudget: 0 }])
     expect(thinkingOptions('gemini-2.5-flash-lite', 220)).toEqual([{ thinkingBudget: 0 }])
     expect(thinkingOptions('gemini-2.5-pro', 220)).toEqual([{ thinkingBudget: 128 }])
-    expect(thinkingOptions('gemini-flash-latest', 220)).toEqual([{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }])
+    expect(thinkingOptions('gemini-flash-latest', 220)).toEqual([{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }])
   })
 
   it('a little for a long one, within the reserve', () => {
     expect(thinkingOptions('gemini-3.6-flash', 1100)).toEqual([{ thinkingLevel: 'low' }])
     expect(thinkingOptions('gemini-3.5-flash-lite', 1100)).toEqual([{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }])
     expect(thinkingOptions('gemini-2.5-flash', 1800)).toEqual([{ thinkingBudget: 1024 }])
+    expect(thinkingOptions('gemini-flash-latest', 1200)).toEqual([{ thinkingLevel: 'low' }, { thinkingBudget: 1024 }])
+  })
+
+  it('falls back to thinkingBudget before omitting thinkingConfig when gemini-*-latest rejects thinkingLevel', async () => {
+    const { ask, configs } = server(0, 30, (c) => (c.thinkingConfig?.thinkingLevel ? 'Unknown name "thinkingLevel"' : null))
+    expect((await ask('gemini-flash-latest', 220)).text).not.toBe('')
+    await ask('gemini-flash-latest', 220)
+    expect(configs()).toEqual([
+      { thinkingLevel: 'minimal' },
+      { thinkingLevel: 'low' },
+      { thinkingBudget: 0 },
+      { thinkingBudget: 0 }
+    ])
   })
 
   it('steps on to what the model takes and starts there the next time', async () => {

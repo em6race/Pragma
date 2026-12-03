@@ -1,6 +1,7 @@
 import { t, tk } from '@shared/i18n'
+import { createHash } from 'node:crypto'
 import { screen } from 'electron'
-import type { ChatImage } from '@shared/types'
+import type { ChatImage, ScreenSyncResult } from '@shared/types'
 import { screenSources } from '../media/permissions'
 import type { ProviderRegistry } from '../providers/registry'
 import type { Ocr } from '../screen/ocr'
@@ -17,26 +18,51 @@ export interface CaptureContext {
   notice: (msg: string) => void
 }
 
+let ocrInstalling: Promise<boolean> | null = null
+
+async function grabDisplayThumbnail(maxWidth: number): Promise<Electron.NativeImage> {
+  const cursor = screen.getCursorScreenPoint()
+  const display = screen.getDisplayNearestPoint(cursor)
+  const fullW = Math.round(display.size.width * display.scaleFactor)
+  const fullH = Math.round(display.size.height * display.scaleFactor)
+  const reqW = Math.min(fullW, maxWidth)
+  const reqH = Math.max(1, Math.round((fullH * reqW) / Math.max(1, fullW)))
+  const sources = await screenSources({ types: ['screen'], thumbnailSize: { width: reqW, height: reqH } })
+  const src = sources.find((x) => x.display_id === String(display.id)) ?? sources[0]
+  if (!src) throw new Error(t('Не удалось получить изображение экрана'))
+  let img = src.thumbnail
+  const { width } = img.getSize()
+  if (width > maxWidth) img = img.resize({ width: maxWidth, quality: 'best' })
+  return img
+}
+
+async function ensureOcrInstalled(ctx: Pick<CaptureContext, 'ocr' | 'notice'>): Promise<boolean> {
+  if (ctx.ocr.installed()) return true
+  if (!ocrInstalling) {
+    ctx.notice(t('Загружаю локальный OCR для слежения за экраном…'))
+    ocrInstalling = ctx.ocr
+      .install()
+      .then(() => true)
+      .catch(() => false)
+      .finally(() => {
+        ocrInstalling = null
+      })
+  }
+  return ocrInstalling
+}
+
 /** Captures the active display near the cursor and downscales oversized frames. */
 export async function captureDisplayPng(ctx: Pick<CaptureContext, 'settings' | 'overlay' | 'notice'>): Promise<{ png: Buffer; image: ChatImage } | null> {
   if (!ctx.settings().consent.screen) {
     ctx.notice(t(SCREEN_DENIED))
     return null
   }
-  const cursor = screen.getCursorScreenPoint()
-  const display = screen.getDisplayNearestPoint(cursor)
   const ov = ctx.overlay()
   const overlayWasVisible = !!ov?.isVisible()
   const protectedOverlay = ctx.settings().overlay.protect && displayProtectionSupported() && process.platform !== 'darwin'
   if (overlayWasVisible && !protectedOverlay) ov!.hide()
   try {
-    const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
-    const sources = await screenSources({ types: ['screen'], thumbnailSize: size })
-    const src = sources.find((x) => x.display_id === String(display.id)) ?? sources[0]
-    if (!src) throw new Error(t('Не удалось получить изображение экрана'))
-    let img = src.thumbnail
-    const { width } = img.getSize()
-    if (width > 1600) img = img.resize({ width: 1600, quality: 'best' })
+    const img = await grabDisplayThumbnail(1600)
     const png = img.toPNG()
     return { png, image: { mime: 'image/png', base64: png.toString('base64') } }
   } catch (e) {
@@ -44,6 +70,27 @@ export async function captureDisplayPng(ctx: Pick<CaptureContext, 'settings' | '
     return null
   } finally {
     if (overlayWasVisible && !protectedOverlay) ov?.showInactive()
+  }
+}
+
+/**
+ * Silent, zero-cost screen sync for overlay teleprompter scrolling:
+ * skips PNG encoding & OCR unless the downscaled screen bitmap changed.
+ */
+export async function captureScreenSync(
+  ctx: Pick<CaptureContext, 'settings' | 'ocr' | 'notice'>,
+  prevHash?: string
+): Promise<ScreenSyncResult> {
+  if (!ctx.settings().consent.screen) return { ok: false, reason: 'consent' }
+  try {
+    const img = await grabDisplayThumbnail(1280)
+    const hash = createHash('sha1').update(img.resize({ width: 320 }).toBitmap()).digest('hex')
+    if (prevHash && hash === prevHash) return { ok: true, changed: false, hash }
+    if (!(await ensureOcrInstalled(ctx))) return { ok: false, reason: 'ocr' }
+    const ocrText = await ctx.ocr.recognize(img.toPNG())
+    return { ok: true, changed: true, hash, ocrText }
+  } catch {
+    return { ok: false, reason: 'error' }
   }
 }
 

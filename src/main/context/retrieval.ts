@@ -400,11 +400,43 @@ export function extractFunctionBlock(
   }
 }
 
+/**
+ * Extracts a compact list of function/class/section signatures with [file:line] anchors
+ * so prompts always expose the full file symbol map regardless of screen scroll position.
+ */
+export function extractProjectSymbols(allChunks: Chunk[], maxSymbols = 45): string[] {
+  const codeChunks = allChunks.filter((c) => c.kind === 'code').sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const ch of codeChunks) {
+    const file = (ch.filePath ?? ch.docName).split('/').pop() ?? ch.docName
+    for (const raw of ch.text.split('\n')) {
+      const m = /^(\d+):\s*(.+)$/.exec(raw)
+      if (!m) continue
+      const ln = m[1]
+      const body = m[2].trim()
+      const sig =
+        /^(?:async\s+)?(?:def|class)\s+[A-Za-z_]\w*\s*(?:\([^)]*\))?/.exec(body)?.[0] ??
+        /^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*(?:\([^)]*\))?/.exec(body)?.[0] ??
+        /^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{/.exec(body)?.[0]?.replace(/\{\s*$/, '').trim() ??
+        /^(?:pub\s+)?(?:fn|func)\s+[A-Za-z_]\w*\s*(?:\([^)]*\))?/.exec(body)?.[0]
+      if (!sig) continue
+      const entry = `${sig} [${file}:${ln}]`
+      if (seen.has(entry)) continue
+      seen.add(entry)
+      out.push(entry)
+      if (out.length >= maxSymbols) return out
+    }
+  }
+  return out
+}
+
 export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: string, k = 6, wholeCode = false, contextHint = ''): Chunk[] {
   const lineNums = extractLineNumbers(query)
   const hits: Chunk[] = []
   const seen = new Set<string>()
   const qLow = `${query} ${contextHint}`.toLowerCase()
+  const codeChunks = allChunks.filter((c) => c.kind === 'code')
 
   if (lineNums.length) {
     const matching: { ch: Chunk; bonus: number }[] = []
@@ -426,31 +458,39 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
   }
 
   const searchQuery = contextHint ? `${query} ${contextHint}` : query
-  const searchHits = index.search(searchQuery, k * 2)
+  const searchHits = index.search(searchQuery, Math.max(k * 2, 12))
+
+  // Identify the active source file (if any) so defense answers never miss functions scrolled off screen.
+  const namedDoc = matchDocByFilename(codeChunks, query) ?? matchDocByFilename(codeChunks, contextHint)
+  const activeCodeDoc =
+    namedDoc ??
+    searchHits.find((r) => r.chunk.kind === 'code' && SOURCE_FILE_RE.test(r.chunk.filePath ?? r.chunk.docName))?.chunk.documentId ??
+    searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ??
+    codeChunks.find((c) => SOURCE_FILE_RE.test(c.filePath ?? c.docName))?.documentId
+
   if (wholeCode) {
-    const codeChunks = allChunks.filter((c) => c.kind === 'code')
-    // Prefer a code file whose name/stem appears in the query, screen OCR, or recent transcript; then BM25 code match; then real source files over .txt/.log.
-    const namedMatch = codeChunks.find((c) => {
-      const base = (c.filePath ?? c.docName).split('/').pop()?.toLowerCase() ?? ''
-      const stem = base.replace(/\.[^.]+$/, '')
-      return (base && qLow.includes(base)) || (stem.length >= 4 && qLow.includes(stem))
-    })
-    const matchedCodeDoc =
-      namedMatch?.documentId ??
-      searchHits.find((r) => r.chunk.kind === 'code' && SOURCE_FILE_RE.test(r.chunk.filePath ?? r.chunk.docName))?.chunk.documentId ??
-      searchHits.find((r) => r.chunk.kind === 'code')?.chunk.documentId ??
-      codeChunks.find((c) => SOURCE_FILE_RE.test(c.filePath ?? c.docName))?.documentId ??
-      codeChunks[0]?.documentId
-    if (matchedCodeDoc) {
-      const fileChunks = codeChunks
-        .filter((c) => c.documentId === matchedCodeDoc)
-        .sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
+    const fallbackDoc = activeCodeDoc ?? codeChunks[0]?.documentId
+    if (fallbackDoc) {
+      const fileChunks = codeChunks.filter((c) => c.documentId === fallbackDoc).sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
       for (const ch of fileChunks) {
         if (!seen.has(ch.id)) {
           seen.add(ch.id)
           hits.push(ch)
           if (hits.length >= k) return hits
         }
+      }
+    }
+  } else if (activeCodeDoc) {
+    // Include the complete active source file (capped cleanly so room remains for top lectures/notes).
+    const fileChunks = codeChunks.filter((c) => c.documentId === activeCodeDoc).sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
+    const codeSlotCap = Math.max(1, k - 2)
+    let codeChars = 0
+    for (const ch of fileChunks) {
+      if (hits.length >= codeSlotCap || codeChars + ch.text.length > 15_000) break
+      if (!seen.has(ch.id)) {
+        seen.add(ch.id)
+        hits.push(ch)
+        codeChars += ch.text.length
       }
     }
   }
@@ -464,8 +504,8 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
 
   // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks + a sample log/data chunk if present.
   if (!hits.length) {
-    const srcChunks = allChunks.filter((c) => c.kind === 'code' && SOURCE_FILE_RE.test(c.filePath ?? c.docName))
-    const dataChunks = allChunks.filter((c) => c.kind === 'code' && !SOURCE_FILE_RE.test(c.filePath ?? c.docName))
+    const srcChunks = codeChunks.filter((c) => SOURCE_FILE_RE.test(c.filePath ?? c.docName))
+    const dataChunks = codeChunks.filter((c) => !SOURCE_FILE_RE.test(c.filePath ?? c.docName))
     const cap = wholeCode ? k : Math.min(3, k)
     const srcCap = dataChunks.length && cap >= 3 ? cap - 1 : cap
     for (const ch of srcChunks) {
@@ -480,9 +520,9 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
   return hits
 }
 
-/** Cheap stemmer: I rely on prefix truncation — enough for BM25 over RU/UA/SK morphology on a few pages of docs. */
+/** Cheap stemmer with Latin diacritic folding so STT Slovak accents match code identifiers and docs cleanly. */
 export function tokenize(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}+#.]+/gu) ?? [])
+  return (foldAscii(text).match(/[\p{L}\p{N}+#.]+/gu) ?? [])
     .map((w) => w.replace(/^\.+|\.+$/g, ''))
     .filter((w) => (w.length > 1 || /^\d$/.test(w)) && !STOP.has(w))
     .map((w) => (w.length > 6 && /\p{Script=Cyrillic}/u.test(w) ? w.slice(0, 6) : w.length > 8 ? w.slice(0, 8) : w))
@@ -509,19 +549,41 @@ export class Bm25Index {
   }
 
   search(query: string, k: number): { chunk: Chunk; score: number }[] {
-    const q = [...new Set(tokenize(query))]
+    const rawTerms = [...new Set(tokenize(query))]
+    const expanded: { term: string; weight: number }[] = []
+    const vocabKeys = [...this.df.keys()]
+    for (const t of rawTerms) {
+      if (this.df.has(t)) {
+        expanded.push({ term: t, weight: 1 })
+        continue
+      }
+      if (t.length < 5) continue
+      const maxD = t.length >= 8 ? 2 : 1
+      let bestTerm: string | null = null
+      let bestDist = Infinity
+      for (const cand of vocabKeys) {
+        if (cand.length < 4 || Math.abs(cand.length - t.length) > maxD) continue
+        const d = editDist(t, cand)
+        if (d <= maxD && d < bestDist) {
+          bestDist = d
+          bestTerm = cand
+        }
+      }
+      if (bestTerm) expanded.push({ term: bestTerm, weight: 0.7 })
+    }
+
     const N = this.docs.length
     const k1 = 1.2
     const b = 0.75
     return this.docs
       .map((d) => {
         let score = 0
-        for (const t of q) {
-          const f = d.tf.get(t)
+        for (const { term, weight } of expanded) {
+          const f = d.tf.get(term)
           if (!f) continue
-          const df = this.df.get(t) ?? 0
+          const df = this.df.get(term) ?? 0
           const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
-          score += (idf * f * (k1 + 1)) / (f + k1 * (1 - b + (b * d.len) / (this.avgLen || 1)))
+          score += weight * ((idf * f * (k1 + 1)) / (f + k1 * (1 - b + (b * d.len) / (this.avgLen || 1))))
         }
         return { chunk: d.chunk, score }
       })

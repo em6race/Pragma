@@ -8,6 +8,8 @@ import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChun
 import { fallbackNotifier } from '../src/main/audioNotice'
 import { BudgetManager } from '../src/main/budget/budget'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
+import { appError } from '../src/main/providers/errors'
+import { ProviderError } from '../src/main/net/guard'
 import { msgStatus, SessionManager, type ResolvedTarget } from '../src/main/session/manager'
 import type { SpeechWait } from '../src/main/session/settle'
 import { Db } from '../src/main/storage/db'
@@ -1535,5 +1537,80 @@ describe('status texts after a language switch', () => {
     mgr.retranslateStatuses()
     expect(mgr.snap.status.overlay.label).toBe(t('компактный'))
     expect(mgr.snap.status.overlay.label).not.toBe('compact')
+  })
+})
+
+describe('model fallback notice and transient 503 cooldown', () => {
+  afterEach(() => setLang('en'))
+
+  it('names both models on same-provider fallback without "allowed as fallback", and expires 503 cooldown in 25s', async () => {
+    setLang('uk')
+    let nowMs = 1_000_000
+    let failPrimary = true
+    const db = new Db(join(mkdtempSync(join(tmpdir(), 'km-mgr-')), 'k.db'))
+    const settings = deepMerge(DEFAULT_SETTINGS, { consent: { cloud: true }, autoAnswer: true })
+    const gemCfg: ProviderConfig = {
+      id: 'gem',
+      label: 'Google Gemini',
+      preset: 'gemini',
+      protocol: 'gemini',
+      baseUrl: 'http://127.0.0.1:1',
+      hasKey: true,
+      allowFallback: false,
+      timeoutMs: 5000
+    }
+    const usedModels: string[] = []
+    const gemAdapter = new FakeAdapter((req) => {
+      usedModels.push(req.model)
+      if (req.model === 'gemini-flash-lite-latest' && failPrimary) {
+        throw new ProviderError(appError('server', 'high demand'))
+      }
+      return `ok:${req.model}`
+    })
+    const mgr = new SessionManager({
+      settings: () => settings,
+      db,
+      profile: () => ({ id: 'default', name: 'Test', preset: 'backend', style: 'natural', notes: '' }),
+      resolve: () => ({ cfg: gemCfg, model: 'gemini-flash-lite-latest', adapter: gemAdapter, isLocal: false }),
+      fallback: (_role, exclude, tried, preferSame) => {
+        expect(preferSame).toBe(true)
+        if (!tried?.has(`${exclude}/gemini-3.5-flash-lite`)) {
+          return { cfg: gemCfg, model: 'gemini-3.5-flash-lite', adapter: gemAdapter, isLocal: false }
+        }
+        return null
+      },
+      budget: new BudgetManager(settings.budget, {}, { now: () => nowMs, spentTodayBefore: () => 0 }),
+      newId: (() => {
+        let i = 0
+        return () => `id${++i}`
+      })(),
+      now: () => nowMs,
+      emit: () => {},
+      log: () => {}
+    })
+
+    mgr.start({ mode: 'live' })
+    mgr.askTyped('First question')
+    await until(() => mgr.snap.answers.say?.status === 'done', 3000)
+
+    expect([...new Set(usedModels)]).toEqual(['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'])
+    expect(mgr.snap.notice).toContain('gemini-3.5-flash-lite')
+    expect(mgr.snap.notice).toContain('gemini-flash-lite-latest')
+    expect(mgr.snap.notice).not.toContain('дозволили його як запасний')
+
+    // Within 20s (< 25s TTL), primary stays cooled down and goes straight to alternative
+    nowMs += 20_000
+    usedModels.length = 0
+    mgr.askTyped('Second question')
+    await until(() => usedModels.length > 0 && mgr.snap.answers.say?.status === 'done', 3000)
+    expect([...new Set(usedModels)]).toEqual(['gemini-3.5-flash-lite'])
+
+    // After 26s total (> 25s TTL), primary model is tried again
+    failPrimary = false
+    nowMs += 6_000
+    usedModels.length = 0
+    mgr.askTyped('Third question')
+    await until(() => usedModels.length > 0 && mgr.snap.answers.say?.status === 'done', 3000)
+    expect([...new Set(usedModels)]).toEqual(['gemini-flash-lite-latest'])
   })
 })

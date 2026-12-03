@@ -11,7 +11,7 @@ import type {
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 const API_ROOT = 'https://api.telegram.org'
-const STREAM_EDIT_INTERVAL_MS = 2800
+const STREAM_EDIT_INTERVAL_MS = 900
 const MAX_TG_IMAGE_BYTES = 8 * 1024 * 1024
 const MAX_TG_TEXT_CHARS = 8000
 const MAX_PENDING_REPLIES = 100
@@ -256,7 +256,9 @@ interface StreamSlot {
   sentMarkups: string[]
   lastRendered: string
   lastSentAt: number
+  typingSent: boolean
   flushing: boolean
+  timer: ReturnType<typeof setTimeout> | null
   pending: PendingFlush | null
 }
 
@@ -295,6 +297,9 @@ export class TelegramBridge {
 
   dispose(): void {
     this.stop()
+    for (const slot of this.slots.values()) {
+      if (slot.timer) clearTimeout(slot.timer)
+    }
     this.slots.clear()
     this.pendingReplyByQuestion.clear()
   }
@@ -331,13 +336,19 @@ export class TelegramBridge {
         sentMarkups: [],
         lastRendered: '',
         lastSentAt: 0,
+        typingSent: false,
         flushing: false,
+        timer: null,
         pending: null
       }
       this.slots.set(key, slot)
       if (this.slots.size > 40) {
         const first = this.slots.keys().next().value
-        if (first) this.slots.delete(first)
+        if (first) {
+          const evicted = this.slots.get(first)
+          if (evicted?.timer) clearTimeout(evicted.timer)
+          this.slots.delete(first)
+        }
       }
     } else if (!slot.replyToMessageId && question?.trigger === 'telegram' && this.incomingReplyId !== undefined) {
       slot.replyToMessageId = this.incomingReplyId
@@ -353,20 +364,74 @@ export class TelegramBridge {
     slot.activeStatus = ev.status
     slot.statuses[ev.kind] = ev.status
 
-    const now = Date.now()
+    const hasBodyContent = Boolean(slot.sayText || slot.screenText || slot.pointsText || slot.deepText || slot.errorText)
     const statuses = Object.values(slot.statuses)
     const isTerminal = statuses.length > 0 && statuses.every((s) => s === 'done' || s === 'error' || s === 'blocked' || s === 'cancelled')
+
+    // Never waste the initial rate-limit window on an empty "❓ Question" stub before tokens arrive:
+    // show Telegram's native "typing..." indicator once and deliver the real answer immediately on first text.
+    if (!hasBodyContent && !isTerminal) {
+      if (!slot.typingSent) {
+        slot.typingSent = true
+        void callTg(this.d.fetch, cfg.token, 'sendChatAction', { chat_id: cfg.chatId, action: 'typing' }).catch(() => undefined)
+      }
+      return
+    }
+
+    const flushUrgent = isTerminal || ev.status === 'done' || ev.status === 'error' || ev.status === 'blocked'
     const anyFailed = statuses.some((s) => s === 'error' || s === 'blocked')
     const anyDone = statuses.some((s) => s === 'done')
-    if (!isTerminal && (slot.flushing || now - slot.lastSentAt < STREAM_EDIT_INTERVAL_MS)) {
-      if (slot.flushing) {
+
+    const enqueue = (urgent: boolean) => {
+      const latestCfg = this.activeConfig()
+      if (!latestCfg) return
+      const snapshot = this.formatSlot(slot)
+      if (!snapshot || snapshot === slot.lastRendered) return
+      const latestStatuses = Object.values(slot.statuses)
+      const terminalNow = latestStatuses.length > 0 && latestStatuses.every((s) => s === 'done' || s === 'error' || s === 'blocked' || s === 'cancelled')
+      const doneNow = latestStatuses.some((s) => s === 'done')
+      const failedNow = latestStatuses.some((s) => s === 'error' || s === 'blocked')
+      const inlineMarkup =
+        terminalNow && doneNow && !failedNow && (slot.sayText || slot.screenText) && !slot.deepText && !slot.errorText
+          ? { inline_keyboard: [[{ text: t('📖 Подробнее'), callback_data: 'deep' }]] }
+          : !terminalNow
+            ? { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] }
+            : undefined
+
+      slot.lastRendered = snapshot
+      slot.pending = {
+        token: latestCfg.token,
+        chatId: latestCfg.chatId,
+        snapshot,
+        replyMarkup: inlineMarkup,
+        isTerminal: terminalNow || urgent || (slot.pending?.isTerminal ?? false)
+      }
+      if (!slot.flushing) {
+        slot.flushing = true
+        void this.drainSlot(slot)
+      }
+    }
+
+    const now = Date.now()
+    const elapsed = now - slot.lastSentAt
+    if (!flushUrgent && (slot.flushing || elapsed < STREAM_EDIT_INTERVAL_MS)) {
+      if (!slot.flushing && !slot.timer) {
+        const waitMs = Math.max(40, STREAM_EDIT_INTERVAL_MS - elapsed)
+        slot.timer = setTimeout(() => {
+          slot.timer = null
+          enqueue(false)
+        }, waitMs)
+      } else if (slot.flushing) {
         const pendingSnapshot = this.formatSlot(slot)
         if (pendingSnapshot && pendingSnapshot !== slot.lastRendered) {
           slot.pending = {
             token: cfg.token,
             chatId: cfg.chatId,
             snapshot: pendingSnapshot,
-            replyMarkup: { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] },
+            replyMarkup:
+              isTerminal && anyDone && !anyFailed && (slot.sayText || slot.screenText) && !slot.deepText && !slot.errorText
+                ? { inline_keyboard: [[{ text: t('📖 Подробнее'), callback_data: 'deep' }]] }
+                : { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] },
             isTerminal: slot.pending?.isTerminal ?? false
           }
         }
@@ -374,27 +439,11 @@ export class TelegramBridge {
       return
     }
 
-    const snapshot = this.formatSlot(slot)
-    if (!snapshot || snapshot === slot.lastRendered) return
-    const inlineMarkup =
-      isTerminal && anyDone && !anyFailed && (slot.sayText || slot.screenText) && !slot.deepText && !slot.errorText
-        ? { inline_keyboard: [[{ text: t('📖 Подробнее'), callback_data: 'deep' }]] }
-        : !isTerminal
-          ? { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] }
-          : undefined
-
-    slot.lastRendered = snapshot
-    slot.pending = {
-      token: cfg.token,
-      chatId: cfg.chatId,
-      snapshot,
-      replyMarkup: inlineMarkup,
-      isTerminal: isTerminal || (slot.pending?.isTerminal ?? false)
+    if (slot.timer) {
+      clearTimeout(slot.timer)
+      slot.timer = null
     }
-    if (!slot.flushing) {
-      slot.flushing = true
-      void this.drainSlot(slot)
-    }
+    enqueue(flushUrgent)
   }
 
   private formatSlot(slot: StreamSlot): string {
@@ -477,6 +526,7 @@ export class TelegramBridge {
       const markupKey = JSON.stringify(markup ?? null)
       const existingId = slot.messageIds[i]
       if (existingId && slot.sentChunks[i] === chunks[i] && slot.sentMarkups[i] === markupKey) continue
+      slot.lastSentAt = Date.now()
       const html = toTelegramHtml(chunks[i])
       const useHtml = html.length <= 4000
       const renderedText = useHtml ? html : chunks[i]

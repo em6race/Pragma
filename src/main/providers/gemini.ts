@@ -14,9 +14,14 @@ export function thinkingOptions(model: string, maxTokens: number): Thinking[] | 
   const [, major, minor] = /gemini-(\d+)(?:\.(\d+))?/i.exec(model) ?? []
   const quick = maxTokens <= 400
   if (major === '2' && minor === '5') return [{ thinkingBudget: !quick ? 1024 : /flash/i.test(model) ? 0 : 128 }]
-  if (major ? Number(major) < 3 : !/^gemini-.*-latest$/i.test(model)) return null
+  const isLatestAlias = /^gemini-.*-latest$/i.test(model)
+  if (major ? Number(major) < 3 : !isLatestAlias) return null
   const minimal = /flash/i.test(model) && (quick || /lite/i.test(model))
-  return [...(minimal ? [{ thinkingLevel: 'minimal' as const }] : []), { thinkingLevel: 'low' }]
+  return [
+    ...(minimal ? [{ thinkingLevel: 'minimal' as const }] : []),
+    { thinkingLevel: 'low' },
+    ...(isLatestAlias ? [{ thinkingBudget: quick ? 0 : 1024 }] : [])
+  ]
 }
 
 export class GeminiAdapter implements ProviderAdapter {

@@ -334,3 +334,46 @@ describe('ProviderRegistry.benchmarkAll', () => {
     expect(report.bestVision?.providerId).toBe('p-router')
   })
 })
+
+describe('ProviderRegistry.fallback priority', () => {
+  it('tries another fast model on the same provider before jumping to fallback provider, and skips random :free spam on OpenRouter', () => {
+    const providers: ProviderConfig[] = [
+      { id: 'gem', label: 'Google Gemini', preset: 'gemini', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', hasKey: true, allowFallback: false, timeoutMs: 12000 },
+      { id: 'or', label: 'OpenRouter', preset: 'openrouter', protocol: 'openai', baseUrl: 'https://openrouter.ai/api/v1', hasKey: true, allowFallback: true, timeoutMs: 12000 }
+    ]
+    const fakeStore = {
+      providers: () => providers,
+      saveProviders: () => {},
+      get: () => ({
+        ...DEFAULT_SETTINGS,
+        roles: {
+          quick_answer: { providerId: 'gem', model: 'gemini-flash-lite-latest' },
+          deep_answer: { providerId: 'gem', model: 'gemini-3.5-flash-lite' },
+          vision: { providerId: 'gem', model: 'gemini-flash-lite-latest' },
+          classifier: { providerId: 'gem', model: 'gemini-flash-lite-latest' },
+          post_session_summary: { providerId: 'gem', model: 'gemini-3.5-flash-lite' }
+        }
+      }),
+      patch: () => DEFAULT_SETTINGS
+    }
+    const fakeSecrets = { has: () => true, get: () => 'k', set: () => {}, delete: () => {} }
+    const reg = new ProviderRegistry(fakeStore as never, fakeSecrets as never, { fetch: (async () => new Response('{}')) as never } as never)
+    const tried = new Set<string>(['gem/gemini-flash-lite-latest'])
+
+    // 1. Model-level error (preferSameProvider = true) stays on Google Gemini first
+    const fb1 = reg.fallback('quick_answer', 'gem', fakeStore.get(), tried, true)
+    expect(fb1?.cfg.id).toBe('gem')
+    expect(fb1?.model).toBe('gemini-3.5-flash-lite')
+
+    // 2. Once all Gemini fast models are cooled down, moves to OpenRouter
+    tried.add('gem/gemini-3.5-flash-lite')
+    tried.add('gem/gemini-2.0-flash')
+    const fb2 = reg.fallback('quick_answer', 'gem', fakeStore.get(), tried, true)
+    expect(fb2?.cfg.id).toBe('or')
+    expect(fb2?.model).toBe('openai/gpt-4.1-mini')
+
+    // 3. Provider-wide outage (preferSameProvider = false) goes directly to OpenRouter
+    const fbNetwork = reg.fallback('quick_answer', 'gem', fakeStore.get(), new Set(['gem/gemini-flash-lite-latest']), false)
+    expect(fbNetwork?.cfg.id).toBe('or')
+  })
+})

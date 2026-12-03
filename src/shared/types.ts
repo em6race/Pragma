@@ -493,3 +493,8 @@ export interface BenchmarkReport {
   bestVision: { providerId: string; providerLabel: string; model: string; ms: number | null } | null
   bestRouter: { providerId: string; providerLabel: string; okModels: number; avgMs: number } | null
 }
+
+export type ScreenSyncResult =
+  | { ok: true; changed: false; hash: string }
+  | { ok: true; changed: true; hash: string; ocrText: string }
+  | { ok: false; reason: 'consent' | 'ocr' | 'error' }

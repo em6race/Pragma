@@ -693,10 +693,15 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Ліміт запитів застосунку — зачекайте або збільште ліміт',
     '应用请求上限 — 请稍候或提高上限'
   ],
-  '{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.': [
-    '{label}: {message}. Switched to {label2} — you allowed it as a fallback.',
-    '{label}: {message}. Перемкнуто на {label2} — ви дозволили його як запасний.',
-    '{label}：{message}。已切换到 {label2} — 您已允许将其作为备用。'
+  '{label} ({model}): {message}. Переключено на {label2} ({model2}) — вы разрешили его как запасной.': [
+    '{label} ({model}): {message}. Switched to {label2} ({model2}) — you allowed it as a fallback.',
+    '{label} ({model}): {message}. Перемкнуто на {label2} ({model2}) — ви дозволили його як запасний.',
+    '{label}（{model}）：{message}。已切换到 {label2}（{model2}）— 您已允许将其作为备用。'
+  ],
+  '{label}: {message}. Переключено на модель {model2} (вместо {model}).': [
+    '{label}: {message}. Switched to model {model2} (instead of {model}).',
+    '{label}: {message}. Перемкнуто на модель {model2} (замість {model}).',
+    '{label}：{message}。已切换为模型 {model2}（替代 {model}）。'
   ],
   // main/storage
   'Системное шифрование (DPAPI) недоступно — ключ не сохранён': [
@@ -2058,5 +2063,17 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Плавний автоскрол тексту без мікрофона (натисніть: Суфлер → Вимк. → Голос)',
     '无需麦克风的平滑提词滚动（点击切换：滚动 → 关闭 → 语音）'
   ],
-  'Включить автоскролл за речью': ['Enable voice auto-scroll', 'Увімкнути автоскрол за мовленням', '开启语音自动滚动']
+  'Включить автоскролл за речью': ['Enable voice auto-scroll', 'Увімкнути автоскрол за мовленням', '开启语音自动滚动'],
+  'Загружаю локальный OCR для слежения за экраном…': [
+    'Downloading local OCR for screen tracking…',
+    'Завантажую локальний OCR для стеження за екраном…',
+    '正在下载用于屏幕跟随的本地 OCR…'
+  ],
+  '👁 Экран': ['👁 Screen', '👁 Екран', '👁 屏幕跟随'],
+  'Автоскролл по снимкам экрана + речи (нажмите: Экран → Голос → Суфлёр → Выкл)': [
+    'Auto-scroll via screenshots + voice (click: Screen → Voice → Scroll → Off)',
+    'Автоскрол за знімками екрана + мовленням (натисніть: Екран → Голос → Суфлер → Вимк.)',
+    '通过截屏 + 语音自动滚动（点击切换：屏幕 → 语音 → 滚动 → 关闭）'
+  ],
+  'Разделы ({n})': ['Sections ({n})', 'Розділи ({n})', '章节（{n}）']
 }

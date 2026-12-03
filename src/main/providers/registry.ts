@@ -96,14 +96,29 @@ export class ProviderRegistry {
     return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
   }
 
-  /**
-   * Resolves a fast replacement when a provider or model hits quota/rate-limit/errors:
-   * 1) configured roles on other fallback-enabled providers,
-   * 2) best fast model on any other fallback-enabled provider,
-   * 3) an alternative fast/free model on the same provider.
-   */
-  fallback(role: ModelRole, exclude: string, settings: Settings, excludeModels?: Set<string>): ResolvedTarget | null {
-    const skipped = (providerId: string, model: string) => !!excludeModels?.has(`${providerId}/${model}`)
+  private pickSameProviderFallback(role: ModelRole, exclude: string, skipped: (providerId: string, model: string) => boolean): ResolvedTarget | null {
+    const same = this.get(exclude)
+    const sameAdapter = same && this.adapter(same.id)
+    if (!same || !sameAdapter) return null
+    const cached = this.modelCache.get(same.id)?.models ?? []
+    const cachedIds = new Set(cached.map((m) => m.id))
+    const isDeep = role === 'deep_answer' || role === 'post_session_summary'
+    const preferred = (isDeep ? DEEP_MODELS[same.preset] : FAST_MODELS[same.preset]) ?? FAST_MODELS[same.preset] ?? []
+    const availablePreferred = cached.length ? preferred.filter((id) => cachedIds.has(id)) : preferred
+    const fastCached = cached
+      .filter((m) => {
+        if (role === 'vision' && m.vision === false) return false
+        if (/image|imagen|aihorde|tts|whisper|embedding/i.test(m.id)) return false
+        if (same.preset === 'openrouter' && /:free$/i.test(m.id)) return false
+        return isDeep ? /sonnet|pro|4\.1|large|3\.5|deepseek/i.test(m.id) : /flash|mini|haiku|instant|lite/i.test(m.id)
+      })
+      .map((m) => m.id)
+    const candidates = [...availablePreferred, ...fastCached, ...(cached.length ? [] : preferred)]
+    const nextModel = candidates.find((m) => m && !skipped(same.id, m))
+    return nextModel ? { cfg: same, model: nextModel, adapter: sameAdapter, isLocal: isLocalTarget(same.baseUrl, nextModel) } : null
+  }
+
+  private pickOtherProviderFallback(role: ModelRole, exclude: string, settings: Settings, skipped: (providerId: string, model: string) => boolean): ResolvedTarget | null {
     for (const r of [role, 'quick_answer', 'deep_answer'] as ModelRole[]) {
       const t = settings.roles[r]
       if (!t || t.providerId === exclude || skipped(t.providerId, t.model)) continue
@@ -124,18 +139,27 @@ export class ProviderRegistry {
         return { cfg, model, adapter, isLocal: isLocalTarget(cfg.baseUrl, model) }
       }
     }
-    const same = this.get(exclude)
-    const sameAdapter = same && this.adapter(same.id)
-    if (same && sameAdapter) {
-      const cached = this.modelCache.get(same.id)?.models ?? []
-      const candidates = [
-        ...(FAST_MODELS[same.preset] ?? []),
-        ...cached.filter((m) => role !== 'vision' || m.vision !== false).map((m) => m.id)
-      ]
-      const nextModel = candidates.find((m) => m && !skipped(same.id, m))
-      if (nextModel) return { cfg: same, model: nextModel, adapter: sameAdapter, isLocal: isLocalTarget(same.baseUrl, nextModel) }
-    }
     return null
+  }
+
+  /**
+   * Resolves a fast replacement when a provider or model hits quota/rate-limit/errors:
+   * - For model-level errors (preferSameProvider = true): tries another fast/curated model on the same provider first,
+   *   then falls back to other allowFallback providers.
+   * - For provider-wide failures (preferSameProvider = false): skips straight to other allowFallback providers first.
+   */
+  fallback(role: ModelRole, exclude: string, settings: Settings, excludeModels?: Set<string>, preferSameProvider = true): ResolvedTarget | null {
+    const skipped = (providerId: string, model: string) => !!excludeModels?.has(`${providerId}/${model}`)
+    if (preferSameProvider) {
+      return (
+        this.pickSameProviderFallback(role, exclude, skipped) ??
+        this.pickOtherProviderFallback(role, exclude, settings, skipped)
+      )
+    }
+    return (
+      this.pickOtherProviderFallback(role, exclude, settings, skipped) ??
+      this.pickSameProviderFallback(role, exclude, skipped)
+    )
   }
 
   async test(id: string, model: string | null): Promise<ProviderTestReport> {

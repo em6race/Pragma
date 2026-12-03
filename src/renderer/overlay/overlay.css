@@ -15,6 +15,11 @@ body {
   user-select: none;
   cursor: default;
 }
+/* Never switch cursor shape (pointer/text/grab) anywhere inside the stealth overlay */
+.ov,
+.ov * {
+  cursor: default !important;
+}
 
 .ov-head {
   display: flex;
@@ -27,23 +32,8 @@ body {
   -webkit-app-region: drag;
   flex: none;
 }
-.ov-head button,
-.ov-head select {
+.ov-head button {
   -webkit-app-region: no-drag;
-}
-.ov-lang {
-  height: 22px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-.ov-lang:hover {
-  color: var(--text);
-  border-color: var(--accent);
 }
 .ov-state {
   font-size: 12px;
@@ -200,7 +190,58 @@ body {
   padding: 2px 6px;
   font-size: 0.76em;
   line-height: 1.3;
-  cursor: pointer;
+  flex-shrink: 0;
+}
+.ov-sec-strip {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.ov-sec-strip::-webkit-scrollbar {
+  height: 4px;
+}
+.ov-sec-menu-wrap {
+  position: relative;
+}
+.ov-sec-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  min-width: 220px;
+  max-width: 320px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.ov-sec-menu-item {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.78em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-sec-menu-item:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  color: var(--accent);
 }
 .ov-pill.on,
 .ov-pill:hover {

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BudgetManager } from '../src/main/budget/budget'
 import { htmlToText, scanProjectDir } from '../src/main/context/importers'
 import { buildPrompt, detectLang } from '../src/main/context/prompt'
-import { Bm25Index, extractCodeSlice, extractFunctionBlock, extractLineNumbers, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
+import { Bm25Index, extractCodeSlice, extractFunctionBlock, extractLineNumbers, extractProjectSymbols, retrieveKnowledge, type Chunk } from '../src/main/context/retrieval'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { fromHttp } from '../src/main/providers/errors'
 import { OmniRouteManager } from '../src/main/providers/omniroute'
@@ -550,6 +550,65 @@ describe('TelegramBridge remote & messaging', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(logs.join('\n')).not.toContain(token)
   })
+
+  it('sends typing action on empty initial stream and delivers first text + completed say immediately without waiting for points', async () => {
+    const calls: { method: string; text?: string }[] = []
+    const bridge = new TelegramBridge({
+      fetch: (async (input, init) => {
+        const method = String(input).split('/').pop() ?? ''
+        const body = init?.body ? (JSON.parse(String(init.body)) as { text?: string }) : {}
+        calls.push({ method, text: body.text })
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 777 } }))
+      }) as FetchLike,
+      getToken: () => '123456:FAKE_TOKEN',
+      getSettings: () => ({ ...DEFAULT_SETTINGS, outputMode: 'both', telegram: { enabled: true, chatId: '42' } }),
+      getSnapshot: () => ({ state: 'listening', listening: true }) as never,
+      getProfiles: () => [],
+      setProfile: vi.fn(),
+      onAnswerNow: vi.fn(),
+      onVoiceScreen: vi.fn(),
+      onScreenCapture: vi.fn(),
+      onTogglePause: vi.fn(),
+      onPanicStop: vi.fn(),
+      onAskText: vi.fn(),
+      onAskPhoto: vi.fn(),
+      onExpand: vi.fn(),
+      onCancel: vi.fn(),
+      log: vi.fn()
+    })
+    const q = { text: 'Що робить je_lookalike?', trigger: 'auto' as const }
+    const baseEv = {
+      sessionId: 's1',
+      questionId: 'q-fast',
+      revision: 1,
+      provider: 'p1',
+      model: 'm1',
+      promptPreset: 'security_lab',
+      firstTokenMs: 50,
+      latencyMs: 50,
+      usage: null,
+      usageCostUsd: null,
+      error: null
+    }
+    // 1. Empty initial streaming publish -> only sendChatAction(typing), never burns sendMessage
+    bridge.onAnswerEvent({ ...baseEv, answerId: 'a1', kind: 'say', text: '', status: 'streaming' }, q)
+    bridge.onAnswerEvent({ ...baseEv, answerId: 'a2', kind: 'points', text: '', status: 'streaming' }, q)
+    await new Promise((r) => setTimeout(r, 25))
+    expect(calls.map((c) => c.method)).toEqual(['sendChatAction'])
+
+    // 2. First streaming text arrives -> immediate sendMessage
+    bridge.onAnswerEvent({ ...baseEv, answerId: 'a1', kind: 'say', text: 'Перевіряє відстань', status: 'streaming' }, q)
+    await new Promise((r) => setTimeout(r, 25))
+    expect(calls.map((c) => c.method)).toEqual(['sendChatAction', 'sendMessage'])
+
+    // 3. say completes while points is still streaming -> urgent immediate editMessageText without 900ms wait
+    bridge.onAnswerEvent({ ...baseEv, answerId: 'a1', kind: 'say', text: 'Перевіряє відстань Левенштейна 1.', status: 'done' }, q)
+    await new Promise((r) => setTimeout(r, 25))
+    const edits = calls.filter((c) => c.method === 'editMessageText')
+    expect(edits.length).toBe(1)
+    expect(edits[0].text).toContain('Левенштейна 1.')
+    bridge.dispose()
+  })
 })
 
 describe('Security & ScreenAwareDefense hardening', () => {
@@ -1004,5 +1063,95 @@ describe('Security & ScreenAwareDefense hardening', () => {
     const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'))
     expect(pkg.build.publish?.[0]).toMatchObject({ provider: 'github', owner: 'em6race', repo: 'Pragma' })
     expect(pkg.build.nsis.artifactName).toBe('Pragma-Setup-${version}.${ext}')
+  })
+
+  it('retrieves full active file, matches STT-garbled terms phonetically, and enforces zero-guessing + strict Ukrainian prompt rules', () => {
+    const pyChunks: Chunk[] = [
+      {
+        id: 'a1',
+        documentId: 'analyza',
+        docName: 'analyza.py',
+        kind: 'code',
+        section: 'analyza.py L1-70',
+        filePath: 'analyza.py',
+        lineStart: 1,
+        lineEnd: 70,
+        text: [
+          '11: import ipaddress',
+          '58: def _je_platna_ip(ip: str) -> bool:',
+          '59:     """Overi platnu IPv4 alebo IPv6 adresu."""',
+          '60:     return True'
+        ].join('\n')
+      },
+      {
+        id: 'a2',
+        documentId: 'analyza',
+        docName: 'analyza.py',
+        kind: 'code',
+        section: 'analyza.py L71-130',
+        filePath: 'analyza.py',
+        lineStart: 71,
+        lineEnd: 130,
+        text: [
+          '72: def je_lookalike(a: str, b: str) -> bool:',
+          '73:     """Kontroluje editačnú vzdialenosť najviac 1."""',
+          '118:     f = open(path, encoding="utf-8", errors="replace")'
+        ].join('\n')
+      },
+      {
+        id: 'a3',
+        documentId: 'analyza',
+        docName: 'analyza.py',
+        kind: 'code',
+        section: 'analyza.py L131-210',
+        filePath: 'analyza.py',
+        lineStart: 131,
+        lineEnd: 210,
+        text: [
+          '145: def parse_web_log(path: str):',
+          '146:     open(path, errors="replace")',
+          '154:     ok = _je_platna_ip(ip)',
+          '165: def zostav_incidenty(data):',
+          '170:     # prienik: zlyhania > 0 and uspechy > 0',
+          '185: def je_zmeneny(path: str) -> bool:',
+          '190:     # 64 KiB, "rb", return True if missing'
+        ].join('\n')
+      }
+    ]
+    const idx = new Bm25Index(pyChunks)
+    // STT-garbled "editáčnú vzetelnosť" still matches chunk a2 via diacritic folding + fuzzy edit distance, and pulls ALL chunks of analyza.py
+    const sttHits = idx.search('editáčnú vzetelnosť', 4)
+    expect(sttHits.length).toBeGreaterThan(0)
+    expect(sttHits[0].chunk.id).toBe('a2')
+
+    const fullFile = retrieveKnowledge(idx, pyChunks, 'Ako funguje je_zmeneny a prečo je tam rb?', 10, false, '176: najdi_sqlinjection')
+    expect(fullFile.map((c) => c.id)).toEqual(['a1', 'a2', 'a3'])
+
+    const syms = extractProjectSymbols(pyChunks)
+    expect(syms).toContain('def _je_platna_ip(ip: str) [analyza.py:58]')
+    expect(syms).toContain('def je_lookalike(a: str, b: str) [analyza.py:72]')
+
+    const built = buildPrompt({
+      question: 'Prečo pri je_zmeneny používaš režim rb a čo vráti ak súbor chýba?',
+      kind: 'say',
+      profile: { id: 'sb', name: 'SB', preset: 'security_lab', style: 'natural', notes: '', bilingualUa: true },
+      answerLang: 'sk',
+      bilingualUaHint: true,
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: fullFile,
+      projectSymbols: syms,
+      screen: { task: 'review', withCode: true, codeLang: 'python', ocrText: '176: def najdi_sqlinjection():' }
+    })
+    const sys = built.messages[0].content
+    const body = String(built.messages[1].content)
+    // Knowledge budget enlarged for code so all 3 chunks fit without dropping
+    expect(built.stats.droppedChunks).toBe(0)
+    expect(body).toContain('<project_symbols>')
+    expect(body).toContain('def je_zmeneny(path: str) [analyza.py:185]')
+    expect(sys).toContain('Verification & zero-guessing rule')
+    expect(sys).toContain('Multi-part question checklist')
+    expect(sys).toMatch(/strict(?:ly)? in (?:pure|standard) Ukrainian/i)
+    expect(sys).toContain('Code authority vs. screen')
   })
 })

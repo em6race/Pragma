@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractSpokenTail, matchSpokenLine } from '../src/renderer/lib/teleprompter'
+import { extractSpokenTail, matchScreenLine, matchSpokenLine } from '../src/renderer/lib/teleprompter'
 
 const ITEMS = [
   '1) Вхід у awk-блок та читання рядка логу',
@@ -48,5 +48,27 @@ describe('teleprompter voice line matcher', () => {
     expect(tail).not.toContain('What does')
     expect(tail).toContain('95 рядку')
     expect(tail).toContain('де виводяться айпі')
+  })
+
+  it('anchors overlay scroll to visible code lines captured by screen OCR (up and down)', () => {
+    const ocrDown = `
+      146  function finalizeReport() {
+      147    const total = countErrors()
+      148    exit code 0
+      149  }
+    `
+    expect(matchScreenLine(ocrDown, ITEMS, 0)).toBe(4)
+
+    // Scrolling terminal back up to line 12 adjusts cheat-sheet back upward cleanly
+    const ocrUp = `
+      11  # count failed requests per IP
+      12  seen404[$1]++
+      13  if (seen404[$1] > 10) flag = 1
+    `
+    expect(matchScreenLine(ocrUp, ITEMS, 4)).toBe(1)
+  })
+
+  it('returns null when screen OCR only contains unrelated desktop chrome', () => {
+    expect(matchScreenLine('File Edit Selection View Go Run Terminal Help 23:29', ITEMS, 0)).toBeNull()
   })
 })

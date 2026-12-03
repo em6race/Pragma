@@ -478,7 +478,7 @@ describe('a question held while the answer is read, with auto-answer', () => {
   const HOLD = 20_000
   const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-  beforeEach(() => void vi.useFakeTimers())
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }))
   afterEach(() => void vi.useRealTimers())
 
   /** GC is answered and being read, THREADS has been heard at 5–7 s of the session and waits. */
@@ -490,6 +490,7 @@ describe('a question held while the answer is read, with auto-answer', () => {
     if (opts.autoAnswer === false) s.mgr.answerNow('say', 'hotkey')
     await tick(100)
     expect(s.mgr.snap.answers.points?.status).toBe('done')
+    await Promise.resolve()
     heard(s.mgr, THREADS, 5000, 7000)
     expect(s.mgr.snap.candidates).toMatchObject([{ text: THREADS, held: true }])
     const partial = (text: string, startMs: number, segmentId = `p${startMs}`, source: Source = 'remote') =>
@@ -840,7 +841,7 @@ describe('requests while the interviewer goes on talking', () => {
   const phrase = (i: number) => `И вот в нашем проекте мы используем много разных сервисов ${'абвгдежзик'[i % 10].repeat(5)}${i}`
   const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-  beforeEach(() => void vi.useFakeTimers())
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }))
   afterEach(() => void vi.useRealTimers())
 
   /** 30 phrases of 4 s with pauses of 0.5 s after GC, on the same clock as the answers. */
@@ -1001,7 +1002,7 @@ describe('answer-now pressed while the model is stuck', () => {
   const GC = 'Как работает сборщик мусора в Java?'
   const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-  beforeEach(() => void vi.useFakeTimers())
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }))
   afterEach(() => void vi.useRealTimers())
 
   /** Those of the requests that `hang` never give a character. */

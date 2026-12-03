@@ -73,6 +73,11 @@ export async function runStream(adapter: ProviderAdapter, req: ChatRequest, sign
         text += visible
         cb.onText(visible)
       }
+      const tail = filter.flush()
+      if (tail) {
+        text += tail
+        cb.onText(tail)
+      }
       clearTimeout(timer)
       return {
         text,
@@ -137,6 +142,12 @@ export class ThinkFilter {
       }
     }
     return out
+  }
+
+  flush(): string {
+    const tail = this.inThink ? '' : this.pending
+    this.pending = ''
+    return tail
   }
 }
 

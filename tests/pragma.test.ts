@@ -333,6 +333,116 @@ describe('TelegramBridge remote & messaging', () => {
     expect(askPhotos).toEqual([{ caption: 'Що не так на 123 строці?', mime: 'image/png' }])
   })
 
+  it('coalesces Telegram edits, caches unchanged chunks, retries 429, keeps replyTo on sync events, and shows partial errors', async () => {
+    const sentPayloads: { method: string; body: Record<string, unknown> }[] = []
+    let failOnce429 = true
+    const fetchMock: FetchLike = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const method = url.split('/').pop() ?? ''
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      sentPayloads.push({ method, body })
+      if (method === 'sendMessage' && failOnce429) {
+        failOnce429 = false
+        return new Response(JSON.stringify({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } }))
+      }
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 200 + sentPayloads.length } }))
+    }
+
+    const settings = { ...DEFAULT_SETTINGS, uiLang: 'uk' as const, outputMode: 'telegram' as const, telegram: { enabled: true, chatId: '42' } }
+    let bridge!: TelegramBridge
+    bridge = new TelegramBridge({
+      fetch: fetchMock,
+      getToken: () => '123456:FAKE_TOKEN',
+      getSettings: () => settings,
+      getSnapshot: () => ({} as never),
+      getProfiles: () => [],
+      setProfile: vi.fn(),
+      onAnswerNow: vi.fn(),
+      onVoiceScreen: vi.fn(),
+      onScreenCapture: vi.fn(),
+      onTogglePause: vi.fn(),
+      onPanicStop: vi.fn(),
+      onAskText: (text) => {
+        const q: QuestionEvent = {
+          sessionId: 's1',
+          questionId: 'q-sync-race',
+          revision: 1,
+          source: 'user',
+          text,
+          startMs: 0,
+          endMs: 0,
+          kind: 'question',
+          status: 'confirmed',
+          supersedes: null,
+          trigger: 'telegram'
+        }
+        // Trigger synchronous emission BEFORE onAskText returns to rememberReply()
+        bridge.onAnswerEvent(
+          {
+            sessionId: 's1',
+            questionId: 'q-sync-race',
+            revision: 1,
+            answerId: 'a-sync',
+            kind: 'say',
+            text: `${'Частина 1 '.repeat(360)}\n\n${'Частина 2 '.repeat(80)}`,
+            status: 'done',
+            provider: 'p1',
+            model: 'm1',
+            promptPreset: 'defense_code',
+            firstTokenMs: 100,
+            latencyMs: 250,
+            usage: null,
+            usageCostUsd: null,
+            error: null
+          },
+          { text: q.text, trigger: 'telegram' }
+        )
+        return q
+      },
+      onAskPhoto: vi.fn(),
+      onExpand: vi.fn(),
+      onCancel: vi.fn(),
+      log: vi.fn()
+    })
+
+    await bridge.handleUpdate({ update_id: 1, message: { message_id: 555, chat: { id: 42 }, text: 'Поясни код' } }, '123456:FAKE_TOKEN', '42')
+    await new Promise((r) => setTimeout(r, 1250))
+
+    const sendCalls = sentPayloads.filter((x) => x.method === 'sendMessage')
+    // First sendMessage got 429 + retried, second chunk sent once
+    expect(sendCalls.length).toBeGreaterThanOrEqual(3)
+    expect(sendCalls[0].body.reply_to_message_id).toBe(555)
+
+    const editsBeforePartialErr = sentPayloads.filter((x) => x.method === 'editMessageText').length
+    // Error with partial text must keep partial text, show error, omit "Deep" button, and skip re-editing unchanged chunk 0
+    bridge.onAnswerEvent(
+      {
+        sessionId: 's1',
+        questionId: 'q-sync-race',
+        revision: 1,
+        answerId: 'a-sync',
+        kind: 'say',
+        text: `${'Частина 1 '.repeat(360)}\n\n${'Частина 2 '.repeat(80)} обірвалося`,
+        status: 'error',
+        provider: 'p1',
+        model: 'm1',
+        promptPreset: 'defense_code',
+        firstTokenMs: 100,
+        latencyMs: 300,
+        usage: null,
+        usageCostUsd: null,
+        error: { code: 'server', message: 'high demand' }
+      },
+      { text: 'Поясни код', trigger: 'telegram' }
+    )
+    await new Promise((r) => setTimeout(r, 80))
+
+    const newEdits = sentPayloads.filter((x) => x.method === 'editMessageText').slice(editsBeforePartialErr)
+    expect(newEdits).toHaveLength(1)
+    expect(String(newEdits[0].body.text)).toContain('⚠ high demand')
+    expect(newEdits[0].body.reply_markup).toBeUndefined()
+  })
+
   it('rejects path-traversal or oversized Telegram files and redacts tokens in logs', async () => {
     const token = '999999:SUPER_SECRET_BOT_TOKEN'
     const logs: string[] = []

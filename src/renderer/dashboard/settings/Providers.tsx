@@ -1,7 +1,7 @@
 import { t, tk } from '@shared/i18n'
 import { pickBestModel } from '@shared/models'
 import { useEffect, useState } from 'react'
-import type { ModelInfo, ModelRole, OmniRouteStatus, ProviderConfig, ProviderPreset } from '@shared/types'
+import type { BenchmarkProgress, BenchmarkReport, ModelInfo, ModelRole, OmniRouteStatus, ProviderConfig, ProviderPreset } from '@shared/types'
 import { api, isMac, km, type PresetInfo, type ProviderTestReport } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import type { Ctx } from '../App'
@@ -356,6 +356,54 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
   const [providers, reload] = useAsync(() => api.providers.list(), [])
   const [editing, setEditing] = useState<ProviderConfig | 'new' | null>(null)
   const [picking, setPicking] = useState(false)
+  const [benchBusy, setBenchBusy] = useState(false)
+  const [benchProg, setBenchProg] = useState<BenchmarkProgress | null>(null)
+  const [benchReport, setBenchReport] = useState<BenchmarkReport | null>(null)
+  const [benchErr, setBenchErr] = useState<string | null>(null)
+
+  useEffect(() => km.onBenchmark((p) => setBenchProg(p)), [])
+
+  const primaryProviderId = ctx.settings.roles.quick_answer?.providerId ?? ''
+
+  const setPrimaryProvider = async (p: ProviderConfig) => {
+    setPicking(true)
+    try {
+      let models: ModelInfo[] = []
+      try {
+        models = await api.providers.models(p.id, false)
+      } catch {
+        // fall back cleanly to preset best models
+      }
+      const quick = pickBestModel(p.preset, 'quick_answer', models)
+      const deep = pickBestModel(p.preset, 'deep_answer', models) || quick
+      const vision = pickBestModel(p.preset, 'vision', models) || quick
+      if (quick || deep || vision) {
+        await ctx.patch({
+          roles: {
+            ...(quick ? { quick_answer: { providerId: p.id, model: quick } } : {}),
+            ...(deep ? { deep_answer: { providerId: p.id, model: deep } } : {}),
+            ...(vision ? { vision: { providerId: p.id, model: vision } } : {})
+          }
+        })
+      }
+    } finally {
+      setPicking(false)
+    }
+  }
+
+  const runFullBenchmark = async () => {
+    setBenchBusy(true)
+    setBenchErr(null)
+    setBenchProg(null)
+    try {
+      setBenchReport(await api.providers.benchmark(true))
+    } catch (e) {
+      setBenchErr((e as Error).message)
+    } finally {
+      setBenchBusy(false)
+      setBenchProg(null)
+    }
+  }
 
   const autoPickRoles = async (targetList?: ProviderConfig[]) => {
     setPicking(true)
@@ -449,11 +497,17 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
               {/127\.0\.0\.1|localhost/.test(p.baseUrl) ? t('локально') : t('облако')}
             </span>
             <b>{p.label}</b>
+            {p.id === primaryProviderId && <span className="chip accent">{t('основной')}</span>}
             <span className="faint mono small grow ellipsis" title={p.baseUrl}>
               {p.baseUrl}
             </span>
             {p.hasKey && <span className="chip">{isMac ? t('ключ зашифрован') : t('ключ в DPAPI')}</span>}
             {p.allowFallback && <span className="chip">{t('запасной')}</span>}
+            {p.id !== primaryProviderId && (
+              <button className="btn sm primary" disabled={picking || benchBusy} onClick={() => void setPrimaryProvider(p)}>
+                {t('Сделать основным')}
+              </button>
+            )}
             <button className="btn sm" onClick={() => setEditing(p)}>
               {t('Изменить')}
             </button>
@@ -473,12 +527,103 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
 
       {!!providers?.length && (
         <section className="card col" style={{ gap: 16 }}>
-          <div className="row between">
+          <div className="row between wrap" style={{ gap: 8 }}>
             <h2>{t('Какая модель за что отвечает')}</h2>
-            <button className="btn sm" disabled={picking} onClick={() => void autoPickRoles(providers)}>
-              {t('Автоподбор моделей')}
-            </button>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button className="btn sm primary" disabled={benchBusy || picking} onClick={() => void runFullBenchmark()}>
+                {benchBusy ? t('Идёт большой тест…') : t('Большой авто-тест моделей')}
+              </button>
+              <button className="btn sm" disabled={picking || benchBusy} onClick={() => void autoPickRoles(providers)}>
+                {t('Автоподбор моделей')}
+              </button>
+            </div>
           </div>
+          {providers.length > 1 && (
+            <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+              <span className="small muted">{t('Основной провайдер:')}</span>
+              {providers.map((p) => (
+                <button
+                  key={p.id}
+                  className={`btn sm ${p.id === primaryProviderId ? 'primary' : ''}`}
+                  disabled={picking || benchBusy || p.id === primaryProviderId}
+                  onClick={() => void setPrimaryProvider(p)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {benchBusy && benchProg && (
+            <div className="col" style={{ gap: 4 }}>
+              <div className="small mono">
+                {t('Тестирую модели: {done} / {total}', { done: benchProg.done, total: benchProg.total })}
+                {benchProg.current ? ` · ${benchProg.current}` : ''}
+              </div>
+              <div className="meter">
+                <i style={{ width: `${benchProg.total ? (benchProg.done / benchProg.total) * 100 : 10}%`, background: 'var(--info)' }} />
+              </div>
+            </div>
+          )}
+          <ErrorText text={benchErr} />
+          {benchReport && (
+            <div className="card col" style={{ gap: 8, background: 'var(--surface-2)' }}>
+              <div className="row between wrap" style={{ gap: 8 }}>
+                <b>
+                  {t('Результаты теста ({passed} / {total} работают)', {
+                    passed: benchReport.passedCount,
+                    total: benchReport.testedCount
+                  })}
+                </b>
+                {benchReport.bestRouter && (
+                  <span className="chip accent">
+                    {t('Лучший роутер: {name} ({ms} мс)', {
+                      name: benchReport.bestRouter.providerLabel,
+                      ms: benchReport.bestRouter.avgMs
+                    })}
+                  </span>
+                )}
+              </div>
+              <div className="small muted">
+                {[
+                  benchReport.bestQuick && `${t('Быстрый:')} ${benchReport.bestQuick.providerLabel} / ${benchReport.bestQuick.model} (${t('{ms} мс', { ms: benchReport.bestQuick.ms ?? '?' })})`,
+                  benchReport.bestDeep && `${t('Подробный:')} ${benchReport.bestDeep.providerLabel} / ${benchReport.bestDeep.model}`,
+                  benchReport.bestVision && `${t('Картинки:')} ${benchReport.bestVision.providerLabel} / ${benchReport.bestVision.model}`
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || t('Ни одна из проверенных моделей сейчас не ответила')}
+              </div>
+              <div className="col" style={{ gap: 4, maxHeight: 240, overflow: 'auto' }}>
+                {benchReport.items.map((item, idx) => (
+                  <div key={`${item.providerId}:${item.model}:${idx}`} className="row between wrap small" style={{ gap: 6, padding: '3px 0', borderBottom: '1px solid var(--border)' }}>
+                    <div className="row wrap grow" style={{ gap: 6, alignItems: 'center' }}>
+                      <span className={`dot ${item.textOk ? 'ok' : 'error'}`} />
+                      <b>{item.providerLabel}</b>
+                      <span className="mono">{item.model}</span>
+                      {item.textOk && item.firstTokenMs != null && <span className="faint">{t('{ms} мс', { ms: item.firstTokenMs })}</span>}
+                      {item.visionOk && <span className="chip">vision</span>}
+                      {!item.textOk && item.error && <span className="faint ellipsis">{item.error}</span>}
+                    </div>
+                    {item.textOk && (
+                      <div className="row" style={{ gap: 4 }}>
+                        <button
+                          className="btn sm"
+                          onClick={() => void ctx.patch({ roles: { quick_answer: { providerId: item.providerId, model: item.model } } })}
+                        >
+                          {t('Быстрый')}
+                        </button>
+                        <button
+                          className="btn sm"
+                          onClick={() => void ctx.patch({ roles: { deep_answer: { providerId: item.providerId, model: item.model } } })}
+                        >
+                          {t('Подробный')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="small muted">{t('Список моделей берётся из API провайдера. Новую модель можно вписать вручную.')}</div>
           {(['quick_answer', 'deep_answer', 'vision'] as ModelRole[]).map((r) => (
             <RoleRow key={r} ctx={ctx} role={r} providers={providers} />

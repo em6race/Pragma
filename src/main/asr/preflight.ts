@@ -140,14 +140,16 @@ function canBindLoopback(): Promise<boolean> {
 
 function runServerHelp(serverPath: string): Promise<{ code: number | null; output: string[] }> {
   return new Promise((resolve) => {
-    execFile(serverPath, ['--help'], { cwd: dirname(serverPath), windowsHide: true, timeout: 15_000 }, (err, stdout, stderr) => {
+    execFile(serverPath, ['--help'], { cwd: dirname(serverPath), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
       const output = `${stdout ?? ''}\n${stderr ?? ''}`
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean)
         .slice(-24)
+      const killed = Boolean(err && ((err as { killed?: boolean }).killed || (err as { code?: unknown }).code === 'ETIMEDOUT'))
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code as number) : null) : 0
-      if (err && code === null) output.push(err.message)
+      if (killed) output.push('PREFLIGHT_TIMEOUT')
+      else if (err && code === null) output.push(err.message)
       resolve({ code, output })
     })
   })

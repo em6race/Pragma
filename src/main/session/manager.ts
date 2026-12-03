@@ -783,8 +783,8 @@ export class SessionManager {
       const docId = explicitWalk?.docId ?? (walkCont ? this.snap.walkProgress!.docId : undefined)
       const prevStop = walkCont ? this.snap.walkProgress?.stopLine : undefined
       const slice = wholeReq
-        ? extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 40, docId)
-        : extractFunctionBlock(this.allChunks, q.text, contextHint, 1, 40)
+        ? extractCodeSlice(this.index, this.allChunks, q.text, contextHint, startAt, 28, docId)
+        : extractFunctionBlock(this.allChunks, q.text, contextHint, 1, 28)
       if (slice) {
         const stopLine = prevStop ?? slice.stopLine
         knowledge = [slice.chunk]
@@ -958,7 +958,7 @@ export class SessionManager {
           !ctrl.signal.aborted &&
           this.board.isActive(q.questionId, q.revision)
         ) {
-          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 40, this.snap.walkProgress?.docId)
+          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 28, this.snap.walkProgress?.docId)
           if (nextSlice && nextSlice.startLine <= (codeWalk.stopLine ?? codeWalk.totalLines)) {
             prefixText = combined.trimEnd() + (nextSlice.startsBlock ? '\n\n---\n\n' : '\n')
             publish({ ...ev, text: prefixText, status: 'streaming' })

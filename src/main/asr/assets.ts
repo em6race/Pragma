@@ -156,6 +156,11 @@ export class AsrAssets {
     if (!this.serverPath(backend)) throw new Error(t('В архиве нет whisper-server.exe'))
   }
 
+  removeBackend(backend: AsrBackend): void {
+    const dir = join(this.root, backend)
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true })
+  }
+
   private async download(url: string, dest: string, name: string, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<string> {
     const res = await this.fetch(url, { signal, redirect: 'follow' })
     if (!res.ok || !res.body) throw new Error(t('Загрузка не удалась: HTTP {status}', { status: res.status }))

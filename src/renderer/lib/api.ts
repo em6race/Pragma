@@ -4,6 +4,8 @@ import type {
   AppSnapshot,
   AsrBackend,
   AsrInstallResult,
+  BenchmarkProgress,
+  BenchmarkReport,
   CutWhen,
   AsrStatus,
   DeepPartial,
@@ -38,6 +40,7 @@ interface Bridge {
   onSettings(cb: (s: Settings) => void): () => void
   onAsr(cb: (s: AsrStatus) => void): () => void
   onOmniRoute(cb: (st: OmniRouteStatus) => void): () => void
+  onBenchmark(cb: (p: BenchmarkProgress) => void): () => void
   onUpdater(cb: (st: UpdateStatus) => void): () => void
   onCapture(cb: (m: CaptureMsg) => void): () => void
   onSystemAudio(cb: (m: SystemAudioMessage) => void): () => void
@@ -106,7 +109,8 @@ export const api = {
     upsert: (cfg: ProviderConfig, apiKey?: string | null) => call<{ provider: ProviderConfig; warning: string | null }>('km:providers:upsert', cfg, apiKey),
     remove: (id: string) => call<void>('km:providers:remove', id),
     models: (id: string, refresh = false) => call<ModelInfo[]>('km:providers:models', id, refresh),
-    test: (id: string, model: string | null) => call<ProviderTestReport>('km:providers:test', id, model)
+    test: (id: string, model: string | null) => call<ProviderTestReport>('km:providers:test', id, model),
+    benchmark: (autoApply = true) => call<BenchmarkReport>('km:providers:benchmark', autoApply)
   },
   omniroute: {
     status: () => call<OmniRouteStatus>('km:omniroute:status'),

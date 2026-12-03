@@ -214,6 +214,14 @@ export interface TelegramDeps {
   log: (ev: string, data?: unknown) => void
 }
 
+interface PendingFlush {
+  token: string
+  chatId: string
+  snapshot: string
+  replyMarkup?: { inline_keyboard: { text: string; callback_data: string }[][] }
+  isTerminal: boolean
+}
+
 interface StreamSlot {
   questionId: string
   revision: number
@@ -227,9 +235,12 @@ interface StreamSlot {
   errorText: string
   activeStatus: AnswerEvent['status']
   messageIds: number[]
+  sentChunks: string[]
+  sentMarkups: string[]
   lastRendered: string
   lastSentAt: number
-  chain: Promise<void>
+  flushing: boolean
+  pending: PendingFlush | null
 }
 
 export class TelegramBridge {
@@ -238,6 +249,7 @@ export class TelegramBridge {
   private offset = 0
   private slots = new Map<string, StreamSlot>()
   private pendingReplyByQuestion = new Map<string, number>()
+  private incomingReplyId: number | undefined
 
   constructor(private d: TelegramDeps) {}
 
@@ -281,8 +293,9 @@ export class TelegramBridge {
 
     let slot = this.slots.get(key)
     if (!slot) {
-      const replyId = this.pendingReplyByQuestion.get(ev.questionId)
-      if (replyId !== undefined) this.pendingReplyByQuestion.delete(ev.questionId)
+      const queuedReplyId = this.pendingReplyByQuestion.get(ev.questionId)
+      if (queuedReplyId !== undefined) this.pendingReplyByQuestion.delete(ev.questionId)
+      const replyId = queuedReplyId ?? (question?.trigger === 'telegram' ? this.incomingReplyId : undefined)
       slot = {
         questionId: ev.questionId,
         revision: ev.revision,
@@ -296,15 +309,20 @@ export class TelegramBridge {
         errorText: '',
         activeStatus: ev.status,
         messageIds: [],
+        sentChunks: [],
+        sentMarkups: [],
         lastRendered: '',
         lastSentAt: 0,
-        chain: Promise.resolve()
+        flushing: false,
+        pending: null
       }
       this.slots.set(key, slot)
       if (this.slots.size > 40) {
         const first = this.slots.keys().next().value
         if (first) this.slots.delete(first)
       }
+    } else if (!slot.replyToMessageId && question?.trigger === 'telegram' && this.incomingReplyId !== undefined) {
+      slot.replyToMessageId = this.incomingReplyId
     }
 
     if (question?.text && !slot.questionText) slot.questionText = question.text
@@ -312,26 +330,49 @@ export class TelegramBridge {
     else if (ev.kind === 'points') slot.pointsText = ev.text
     else if (ev.kind === 'screen') slot.screenText = ev.text
     else if (ev.kind === 'deep') slot.deepText = ev.text
-    if (ev.error && !ev.text) slot.errorText = ev.error.message
+    if (ev.error) slot.errorText = ev.error.message
+    else if (ev.status === 'streaming') slot.errorText = ''
     slot.activeStatus = ev.status
 
     const now = Date.now()
     const isTerminal = ev.status === 'done' || ev.status === 'error' || ev.status === 'blocked' || ev.status === 'cancelled'
-    if (!isTerminal && now - slot.lastSentAt < STREAM_EDIT_INTERVAL_MS) return
+    if (!isTerminal && (slot.flushing || now - slot.lastSentAt < STREAM_EDIT_INTERVAL_MS)) {
+      if (slot.flushing) {
+        const pendingSnapshot = this.formatSlot(slot)
+        if (pendingSnapshot && pendingSnapshot !== slot.lastRendered) {
+          slot.pending = {
+            token: cfg.token,
+            chatId: cfg.chatId,
+            snapshot: pendingSnapshot,
+            replyMarkup: { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] },
+            isTerminal: slot.pending?.isTerminal ?? false
+          }
+        }
+      }
+      return
+    }
 
     const snapshot = this.formatSlot(slot)
     if (!snapshot || snapshot === slot.lastRendered) return
-    slot.lastSentAt = now
-    slot.lastRendered = snapshot
     const inlineMarkup =
-      isTerminal && (slot.sayText || slot.screenText) && !slot.deepText
+      isTerminal && ev.status === 'done' && (slot.sayText || slot.screenText) && !slot.deepText && !slot.errorText
         ? { inline_keyboard: [[{ text: t('📖 Подробнее'), callback_data: 'deep' }]] }
         : !isTerminal
           ? { inline_keyboard: [[{ text: t('⏹ Отменить'), callback_data: 'cancel' }]] }
           : undefined
 
-    const sRef = slot
-    sRef.chain = sRef.chain.then(() => this.flushSlot(cfg.token, cfg.chatId, sRef, snapshot, inlineMarkup))
+    slot.lastRendered = snapshot
+    slot.pending = {
+      token: cfg.token,
+      chatId: cfg.chatId,
+      snapshot,
+      replyMarkup: inlineMarkup,
+      isTerminal: isTerminal || (slot.pending?.isTerminal ?? false)
+    }
+    if (!slot.flushing) {
+      slot.flushing = true
+      void this.drainSlot(slot)
+    }
   }
 
   private formatSlot(slot: StreamSlot): string {
@@ -341,9 +382,50 @@ export class TelegramBridge {
     if (main) lines.push(main)
     if (slot.pointsText) lines.push(`${t('📌 Тезисы:')}\n${slot.pointsText}`)
     if (slot.deepText) lines.push(`${t('📖 Подробнее:')}\n${slot.deepText}`)
-    if (slot.errorText && !main && !slot.deepText) lines.push(`⚠ ${slot.errorText}`)
+    if (slot.errorText) lines.push(`⚠ ${slot.errorText}`)
     if (slot.activeStatus === 'cancelled' && !main) lines.push(t('⏹ Отменено'))
     return lines.join('\n\n').trim()
+  }
+
+  private async drainSlot(slot: StreamSlot): Promise<void> {
+    try {
+      while (slot.pending) {
+        const job = slot.pending
+        slot.pending = null
+        await this.flushSlot(job.token, job.chatId, slot, job.snapshot, job.replyMarkup, job.isTerminal)
+      }
+    } finally {
+      slot.flushing = false
+    }
+  }
+
+  private async callWithRetry<T>(
+    token: string,
+    slot: StreamSlot,
+    isTerminal: boolean,
+    method: string,
+    body: Record<string, unknown>
+  ): Promise<TgResponse<T> | null> {
+    const maxAttempts = isTerminal ? 3 : 2
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const res = await callTg<T>(this.d.fetch, token, method, body)
+      if (res.ok) return res
+      const desc = res.description ?? ''
+      if (method === 'editMessageText' && /message is not modified/i.test(desc)) {
+        return { ok: true }
+      }
+      const retryAfter = Number(res.parameters?.retry_after ?? 0)
+      if (retryAfter > 0 && attempt + 1 < maxAttempts) {
+        if (!isTerminal && slot.pending) return null
+        const waitMs = Math.min(15_000, Math.max(500, retryAfter * 1000))
+        await new Promise((r) => setTimeout(r, waitMs))
+        if (!isTerminal && slot.pending) return null
+        continue
+      }
+      this.d.log('tg_send_error', { method, error: redactToken(desc || 'Telegram API error', token) })
+      return res
+    }
+    return null
   }
 
   private async flushSlot(
@@ -351,34 +433,55 @@ export class TelegramBridge {
     chatId: string,
     slot: StreamSlot,
     text: string,
-    replyMarkup?: { inline_keyboard: { text: string; callback_data: string }[][] }
+    replyMarkup?: { inline_keyboard: { text: string; callback_data: string }[][] },
+    isTerminal = false
   ): Promise<void> {
     const chunks = chunkTelegramMessage(text)
     if (!chunks.length) return
+    let hadFailure = false
     for (let i = 0; i < chunks.length; i++) {
+      if (!isTerminal && slot.pending) return
       const isLast = i === chunks.length - 1
+      const markup = isLast ? replyMarkup : undefined
+      const markupKey = JSON.stringify(markup ?? null)
       const existingId = slot.messageIds[i]
+      if (existingId && slot.sentChunks[i] === chunks[i] && slot.sentMarkups[i] === markupKey) continue
       try {
         if (existingId) {
-          await callTg(this.d.fetch, token, 'editMessageText', {
+          const res = await this.callWithRetry(token, slot, isTerminal, 'editMessageText', {
             chat_id: chatId,
             message_id: existingId,
             text: chunks[i],
-            ...(isLast && replyMarkup ? { reply_markup: replyMarkup } : {})
+            ...(markup ? { reply_markup: markup } : {})
           })
+          if (res?.ok) {
+            slot.sentChunks[i] = chunks[i]
+            slot.sentMarkups[i] = markupKey
+          } else {
+            hadFailure = true
+          }
         } else {
-          const res = await callTg<TgMessage>(this.d.fetch, token, 'sendMessage', {
+          const res = await this.callWithRetry<TgMessage>(token, slot, isTerminal, 'sendMessage', {
             chat_id: chatId,
             text: chunks[i],
             ...(i === 0 && slot.replyToMessageId ? { reply_to_message_id: slot.replyToMessageId } : {}),
-            ...(isLast && replyMarkup ? { reply_markup: replyMarkup } : {})
+            ...(markup ? { reply_markup: markup } : {})
           })
-          if (res.ok && res.result?.message_id) slot.messageIds[i] = res.result.message_id
+          if (res?.ok && res.result?.message_id) {
+            slot.messageIds[i] = res.result.message_id
+            slot.sentChunks[i] = chunks[i]
+            slot.sentMarkups[i] = markupKey
+          } else {
+            hadFailure = true
+          }
         }
       } catch (e) {
+        hadFailure = true
         this.d.log('tg_send_error', { error: redactToken(e instanceof Error ? e.message : String(e), token) })
       }
     }
+    slot.lastSentAt = Date.now()
+    if (hadFailure) slot.lastRendered = ''
   }
 
   private startLoop(): void {
@@ -426,6 +529,14 @@ export class TelegramBridge {
   }
 
   private rememberReply(questionId: string, messageId: number): void {
+    let attached = false
+    for (const slot of this.slots.values()) {
+      if (slot.questionId === questionId) {
+        if (!slot.replyToMessageId) slot.replyToMessageId = messageId
+        attached = true
+      }
+    }
+    if (attached) return
     this.pendingReplyByQuestion.set(questionId, messageId)
     if (this.pendingReplyByQuestion.size > MAX_PENDING_REPLIES) {
       const oldest = this.pendingReplyByQuestion.keys().next().value
@@ -473,8 +584,13 @@ export class TelegramBridge {
       const replyCtx = (msg.reply_to_message?.text || msg.reply_to_message?.caption || '').slice(0, MAX_TG_TEXT_CHARS)
       const baseCaption = (msg.caption?.trim() || t('Объясни то, что на изображении.')).slice(0, MAX_TG_TEXT_CHARS)
       const fullPrompt = replyCtx ? `${baseCaption}\n\n${t('[Контекст предыдущего сообщения: {ctx}]', { ctx: replyCtx })}` : baseCaption
-      const q = await this.d.onAskPhoto(img, fullPrompt)
-      if (q) this.rememberReply(q.questionId, msg.message_id)
+      this.incomingReplyId = msg.message_id
+      try {
+        const q = await this.d.onAskPhoto(img, fullPrompt)
+        if (q) this.rememberReply(q.questionId, msg.message_id)
+      } finally {
+        this.incomingReplyId = undefined
+      }
       return
     }
 
@@ -535,8 +651,13 @@ export class TelegramBridge {
 
     const replyCtx = (msg.reply_to_message?.text || msg.reply_to_message?.caption || '').slice(0, MAX_TG_TEXT_CHARS)
     const questionText = replyCtx ? `${raw}\n\n${t('[Контекст предыдущего сообщения: {ctx}]', { ctx: replyCtx })}` : raw
-    const q = this.d.onAskText(questionText)
-    if (q) this.rememberReply(q.questionId, msg.message_id)
+    this.incomingReplyId = msg.message_id
+    try {
+      const q = this.d.onAskText(questionText)
+      if (q) this.rememberReply(q.questionId, msg.message_id)
+    } finally {
+      this.incomingReplyId = undefined
+    }
   }
 
   private async sendPlain(token: string, chatId: string, text: string): Promise<void> {

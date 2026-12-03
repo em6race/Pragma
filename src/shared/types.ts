@@ -465,3 +465,31 @@ export interface OutgoingPreview {
   recipients: { label: string; baseUrl: string; local: boolean }[]
   items: string[]
 }
+
+export interface ModelBenchmarkItem {
+  providerId: string
+  providerLabel: string
+  preset: ProviderPreset
+  model: string
+  textOk: boolean
+  firstTokenMs: number | null
+  visionOk: boolean
+  error?: string
+  score: number
+}
+
+export interface BenchmarkProgress {
+  done: number
+  total: number
+  current: string
+}
+
+export interface BenchmarkReport {
+  testedCount: number
+  passedCount: number
+  items: ModelBenchmarkItem[]
+  bestQuick: { providerId: string; providerLabel: string; model: string; ms: number | null } | null
+  bestDeep: { providerId: string; providerLabel: string; model: string; ms: number | null } | null
+  bestVision: { providerId: string; providerLabel: string; model: string; ms: number | null } | null
+  bestRouter: { providerId: string; providerLabel: string; okModels: number; avgMs: number } | null
+}

@@ -71,9 +71,11 @@ describe('whisper-server crash diagnosis', () => {
     expect(diagnoseWhisperFailure(1, ['Illegal instruction'])).toMatch(/AVX/)
   })
 
-  it('spots CUDA, Vulkan, corrupt model, busy port and access violation', () => {
+  it('spots CUDA, Vulkan, cold-start timeout, corrupt model, busy port and access violation', () => {
     expect(diagnoseWhisperFailure(1, ['CUDA error: out of memory'])).toMatch(/CUDA/)
     expect(diagnoseWhisperFailure(1, ['ggml_vulkan: error vkResult -4'])).toMatch(/Vulkan/)
+    expect(diagnoseWhisperFailure(null, ['ggml_vulkan: Found 1 Vulkan devices', 'PREFLIGHT_TIMEOUT'])).toMatch(/слишком долго/)
+    expect(diagnoseWhisperFailure(1, ['ggml_vulkan: Found 1 Vulkan devices'])).toBeNull()
     expect(diagnoseWhisperFailure(1, ['failed to load model from file'])).toMatch(/модел/)
     expect(diagnoseWhisperFailure(1, ['error: bind: address already in use'])).toMatch(/порт занят/)
     expect(diagnoseWhisperFailure(-1073741819, [])).toMatch(/access violation/) // 0xC0000005

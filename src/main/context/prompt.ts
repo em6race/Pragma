@@ -147,15 +147,18 @@ function resolveAutoLang(p: PromptInput): Lang {
 
 export function buildPrompt(p: PromptInput): BuiltPrompt {
   const baseBudget = BUDGETS[p.kind]
+  const rawLang = p.answerLang as string
+  const wantUaHint = rawLang === 'uk_sk' || Boolean(p.bilingualUaHint && p.profile.bilingualUa !== false)
   const isWalk = Boolean(p.codeWalk || p.wholeCode)
   const budget = isWalk
     ? {
         ...baseBudget,
         knowledge: 24_000,
-        maxTokens: p.kind === 'points' ? 900 : 2600
+        maxTokens: p.kind === 'points' ? 1100 : 4200
       }
-    : baseBudget
-  const rawLang = p.answerLang as string
+    : wantUaHint && p.kind === 'say'
+      ? { ...baseBudget, maxTokens: 300 }
+      : baseBudget
   const lang: Lang =
     rawLang === 'uk_sk'
       ? 'sk'
@@ -164,7 +167,6 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
         : resolveAutoLang(p)
   const isDefense = DEFENSE_PRESETS.has(p.profile.preset)
   const missingMarker = (isDefense ? NOT_IN_MATERIALS : NOT_IN_CV)[lang]
-  const wantUaHint = rawLang === 'uk_sk' || Boolean(p.bilingualUaHint && p.profile.bilingualUa !== false)
 
   const isTasks = p.sessionMode === 'tasks'
   const systemLines = [

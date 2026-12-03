@@ -137,19 +137,77 @@ body {
   font-weight: 700;
 }
 .ov-say code,
-.ov-points code {
+.ov-points code,
+.ov-deep code {
   font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 }
 .ov-say .md {
   font-size: 0.74em;
   font-weight: 400;
+}
+.ov-say .md h4,
+.ov-deep .md h4 {
+  margin: 10px 0 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 1.02em;
+  font-weight: 700;
+}
+.ov-say .md ul,
+.ov-deep .md ul {
+  padding-left: 1.1em;
+  margin: 4px 0 8px;
+}
+.ov-say .md li,
+.ov-deep .md li {
+  margin: 4px 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface-2) 52%, transparent);
+}
+.ov-code-nav {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  margin: -4px 0 8px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.ov-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.76em;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.ov-pill.on,
+.ov-pill:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .ov-say pre,
 .ov-points pre,
 .ov-deep pre {
   margin: 6px 0;
   padding: 8px;
+  max-height: 240px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-2);

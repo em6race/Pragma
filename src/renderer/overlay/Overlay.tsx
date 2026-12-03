@@ -29,8 +29,47 @@ function provenance(a: AnswerEvent | undefined): string {
   return parts.join(' · ')
 }
 
-function codeBlocks(text: string): string[] {
-  return [...text.matchAll(/```[\w+-]*\n([\s\S]*?)```/g)].map((m) => m[1].trimEnd())
+function codeBlocks(text: string): { lang: string; code: string; lines: number }[] {
+  return [...text.matchAll(/```([\w+#.-]*)\n([\s\S]*?)```/g)].map((m) => {
+    const code = m[2].trimEnd()
+    return { lang: m[1] || 'code', code, lines: code ? code.split('\n').length : 0 }
+  })
+}
+
+function extractSections(text: string): string[] {
+  const out: string[] = []
+  let inFence = false
+  for (const raw of text.split('\n')) {
+    if (/^\s*```/.test(raw)) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) continue
+    const m = /^#{1,4}\s+(.+)$/.exec(raw)
+    if (m) out.push(m[1].replace(/\*\*/g, '').trim())
+  }
+  return out
+}
+
+function compactCodeAnswer(text: string): string {
+  const withoutFences = text.replace(/```[\w+#.-]*\n[\s\S]*?```/g, () => `\n*${t('Код скрыт — см. вкладку «Код»')}*\n`)
+  const out: string[] = []
+  for (const line of withoutFences.split('\n')) {
+    const lineMatch = /^\s*-\s*\[(\d+)\]\s*`[^`]*`\s*(?:->|→|—|-)\s*(.+)$/.exec(line)
+    if (lineMatch) {
+      const rest = lineMatch[2].trim()
+      const uaGloss = /\(([^()]{3,})\)\s*$/.exec(rest)
+      out.push(`- **[${lineMatch[1]}]** ${uaGloss ? uaGloss[1].replace(/^🇺🇦\s*/, '').trim() : rest}`)
+      continue
+    }
+    const uaInline = /\(🇺🇦\s*([^)]+)\)/.exec(line)
+    if (uaInline && /^\s*[-*•]/.test(line)) {
+      out.push(`- ${uaInline[1].trim()}`)
+      continue
+    }
+    out.push(line)
+  }
+  return out.join('\n')
 }
 
 export function Overlay() {
@@ -48,6 +87,7 @@ export function Overlay() {
   // I set the language during render, not in an effect, so the very first frame is already in the right language.
   if (settings) setLang(settings.uiLang)
   const [tab, setTab] = useState<'answer' | 'code' | 'questions'>('answer')
+  const [compactView, setCompactView] = useState(false)
   const [copied, setCopied] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
@@ -88,7 +128,24 @@ export function Overlay() {
   const a = snap?.answers ?? {}
   const say = a.say ?? a.screen
   const deep = a.deep
-  const codes = useMemo(() => [...codeBlocks(deep?.text ?? ''), ...codeBlocks(a.screen?.text ?? '')], [deep?.text, a.screen?.text])
+  const codes = useMemo(() => {
+    const seen = new Set<string>()
+    return [...codeBlocks(say?.text ?? ''), ...codeBlocks(a.screen?.text ?? ''), ...codeBlocks(deep?.text ?? '')].filter((b) => {
+      if (!b.code || seen.has(b.code)) return false
+      seen.add(b.code)
+      return true
+    })
+  }, [say?.text, a.screen?.text, deep?.text])
+  const sections = useMemo(() => extractSections([say?.text, deep?.text].filter(Boolean).join('\n')), [say?.text, deep?.text])
+  const hasRichCode = useMemo(() => {
+    const combined = [say?.text, deep?.text].filter(Boolean).join('\n')
+    return sections.length >= 2 || codes.length > 0 || (combined.match(/^\s*-\s*\[\d+\]/gm)?.length ?? 0) >= 4
+  }, [say?.text, deep?.text, sections.length, codes.length])
+  const scrollToSection = (index: number) => {
+    const headings = inner.current?.querySelectorAll('h4')
+    const target = headings?.[index] as HTMLElement | undefined
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   const q = snap?.activeQuestion
   useEffect(() => {
@@ -208,10 +265,38 @@ export function Overlay() {
                 </div>
               )}
               {!q && live && <div className="ov-q faint">{live}</div>}
+              {hasRichCode && (
+                <div className="ov-code-nav">
+                  {sections.slice(0, 6).map((sec, idx) => (
+                    <button key={idx} className="ov-pill" title={sec} onClick={() => scrollToSection(idx)}>
+                      {sec.length > 22 ? `${sec.slice(0, 21)}…` : sec}
+                    </button>
+                  ))}
+                  <span className="grow" />
+                  <button className={`ov-pill ${compactView ? 'on' : ''}`} onClick={() => setCompactView((v) => !v)}>
+                    {compactView ? t('С кодом') : t('Только 🇺🇦 / кратко')}
+                  </button>
+                  {expanded && codes.length > 0 && (
+                    <button className="ov-pill" onClick={() => setTab('code')}>
+                      {t('Код')} ({codes.length})
+                    </button>
+                  )}
+                  <button className="ov-pill" title={t('Наверх')} onClick={() => body.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
+                    ↑
+                  </button>
+                  <button
+                    className="ov-pill"
+                    title={t('Вниз')}
+                    onClick={() => body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' })}
+                  >
+                    ↓
+                  </button>
+                </div>
+              )}
               {say?.text ? (
                 <div className="ov-say">
                   {say.kind === 'screen' || say.text.includes('\n') ? (
-                    <Markdown text={say.text} streaming={say.status === 'streaming'} />
+                    <Markdown text={compactView ? compactCodeAnswer(say.text) : say.text} streaming={say.status === 'streaming'} />
                   ) : (
                     <MarkdownInline text={say.text} streaming={say.status === 'streaming'} />
                   )}
@@ -231,7 +316,7 @@ export function Overlay() {
               )}
               {expanded && deep?.text && (
                 <section className="ov-deep">
-                  <Markdown text={deep.text} streaming={deep.status === 'streaming'} />
+                  <Markdown text={compactView ? compactCodeAnswer(deep.text) : deep.text} streaming={deep.status === 'streaming'} />
                 </section>
               )}
               {expanded && q && !deep && (
@@ -258,10 +343,15 @@ export function Overlay() {
             codes.length ? (
               codes.map((c, i) => (
                 <div key={i} className="ov-code">
-                  <button className="ov-link" onClick={() => void api.copy(c)}>
-                    {t('Копировать')}
-                  </button>
-                  <pre>{c}</pre>
+                  <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 4 }}>
+                    <span className="faint small mono grow">
+                      #{i + 1} · {c.lang} · {c.lines} {t('строк')}
+                    </span>
+                    <button className="ov-link" style={{ marginRight: 0 }} onClick={() => void api.copy(c.code)}>
+                      {t('Копировать')}
+                    </button>
+                  </div>
+                  <pre>{c.code}</pre>
                 </div>
               ))
             ) : (

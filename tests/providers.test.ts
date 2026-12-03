@@ -4,7 +4,9 @@ import { createAdapter } from '../src/main/providers/factory'
 import { runStream, ThinkFilter } from '../src/main/providers/runner'
 import { NetGuard } from '../src/main/net/guard'
 import { fromHttp, ProviderError } from '../src/main/providers/errors'
+import { ProviderRegistry } from '../src/main/providers/registry'
 import { registerSecret } from '../src/main/storage/redact'
+import { DEFAULT_SETTINGS } from '../src/main/storage/settings'
 import type { ChatRequest, ProviderConfig, ProviderProtocol } from '../src/shared/types'
 
 type Mode = 'ok' | 'status' | 'hang' | 'flaky' | 'reject-temp'
@@ -261,10 +263,16 @@ describe('offline guard', () => {
 })
 
 describe('ThinkFilter', () => {
-  it('removes think blocks split across chunks', () => {
+  it('removes think blocks split across chunks and flushes trailing <think prefix', () => {
     const f = new ThinkFilter()
     const out = ['<thi', 'nk>hidden</th', 'ink>Visible', ' text'].map((c) => f.push(c)).join('')
-    expect(out).toBe('Visible text')
+    expect(out + f.flush()).toBe('Visible text')
+
+    const f2 = new ThinkFilter()
+    expect(f2.push('answer <th') + f2.flush()).toBe('answer <th')
+
+    const f3 = new ThinkFilter()
+    expect(f3.push('visible <think>unclosed') + f3.flush()).toBe('visible ')
   })
 })
 
@@ -274,5 +282,55 @@ describe('error details', () => {
     const e = fromHttp(401, '{"error":"Invalid API key: amkPLAINKEY9f8e7d6c5b4a3210 (header: Bearer amkPLAINKEY9f8e7d6c5b4a3210)"}')
     expect(e.appError.code).toBe('auth')
     expect(e.appError.detail).not.toContain('amkPLAINKEY')
+  })
+})
+
+describe('ProviderRegistry.benchmarkAll', () => {
+  it('benchmarks candidates across providers and picks fastest quick, deep, vision, and best router', async () => {
+    const providers: ProviderConfig[] = [
+      { id: 'p-broken', label: 'GeminiBroken', preset: 'gemini', protocol: 'gemini', baseUrl: 'http://127.0.0.1:1/v1beta', hasKey: true, allowFallback: true, timeoutMs: 5000 },
+      { id: 'p-router', label: 'OpenRouterOK', preset: 'openrouter', protocol: 'openai', baseUrl: 'http://127.0.0.1:2/v1', hasKey: true, allowFallback: true, timeoutMs: 5000 }
+    ]
+    const fakeStore = {
+      providers: () => providers,
+      saveProviders: () => {},
+      get: () => DEFAULT_SETTINGS,
+      patch: () => DEFAULT_SETTINGS
+    }
+    const fakeSecrets = { has: () => true, get: () => 'k', set: () => {}, delete: () => {} }
+    const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.startsWith('http://127.0.0.1:1/')) {
+        if (url.includes('/models')) {
+          return new Response(JSON.stringify({ models: [{ name: 'models/gemini-flash-latest', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }), { status: 503 })
+      }
+      if (url.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'openai/gpt-4.1-mini' }, { id: 'anthropic/claude-sonnet-4' }] }),
+          { status: 200 }
+        )
+      }
+      const body = JSON.parse(String(init?.body)) as { model: string; messages: { content: unknown }[] }
+      const isVision = Array.isArray(body.messages?.[0]?.content)
+      const txt = isVision ? 'red' : 'OK'
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: txt } }] })}\n\n`))
+          c.enqueue(new TextEncoder().encode('data: [DONE]\n\n'))
+          c.close()
+        }
+      })
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    const reg = new ProviderRegistry(fakeStore as never, fakeSecrets as never, { fetch: fakeFetch as never } as never)
+    const report = await reg.benchmarkAll(DEFAULT_SETTINGS)
+    expect(report.testedCount).toBeGreaterThanOrEqual(3)
+    expect(report.passedCount).toBe(2)
+    expect(report.bestRouter?.providerId).toBe('p-router')
+    expect(report.bestQuick?.providerId).toBe('p-router')
+    expect(report.bestDeep?.model).toBe('anthropic/claude-sonnet-4')
+    expect(report.bestVision?.providerId).toBe('p-router')
   })
 })

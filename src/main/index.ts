@@ -73,6 +73,7 @@ import { Db } from './storage/db'
 import { redact, redactDeep, registerSecret, unregisterSecret } from './storage/redact'
 import { SecretStore } from './storage/secrets'
 import { normalizeAccelerator } from '@shared/shortcuts'
+import { pickBestModel } from '@shared/models'
 import { SettingsStore } from './storage/settings'
 import { autodetectChatId, sendTestMessage, TelegramBridge } from './telegram/bridge'
 import { UpdaterManager } from './updater'
@@ -913,6 +914,20 @@ function registerIpc(): void {
     updateLlmStatus()
     return r
   })
+  handle('km:providers:benchmark', async (autoApply = true) => {
+    const report = await registry.benchmarkAll(s(), (p) => broadcast('km:benchmark', p))
+    if (autoApply && (report.bestQuick || report.bestDeep || report.bestVision)) {
+      const prev = structuredClone(s())
+      const patchRoles: Partial<Settings['roles']> = {}
+      if (report.bestQuick) patchRoles.quick_answer = { providerId: report.bestQuick.providerId, model: report.bestQuick.model }
+      if (report.bestDeep) patchRoles.deep_answer = { providerId: report.bestDeep.providerId, model: report.bestDeep.model }
+      if (report.bestVision) patchRoles.vision = { providerId: report.bestVision.providerId, model: report.bestVision.model }
+      settings.patch({ roles: patchRoles })
+      applySettings(prev)
+    }
+    updateLlmStatus()
+    return report
+  })
   handle('km:omniroute:status', () => omnirouteMgr.status(s().omniroute?.port ?? 20128))
   handle('km:omniroute:connect', async () => {
     const port = s().omniroute?.port ?? 20128
@@ -1219,6 +1234,7 @@ function registerIpc(): void {
       const late = block(serverIssues)
       if (late) return late
       if (!assets.hasModel(model)) await assets.downloadModel(model, progress)
+      if (backend === 'vulkan') assets.removeBackend('cuda')
       asr.setDownload(null)
       const prev = structuredClone(s())
       settings.patch({ asr: { backend, model } })
@@ -1389,16 +1405,21 @@ app.whenReady().then(() => {
       sessionMgr.reloadKnowledge()
       applySettings(prev)
     },
-    cycleAnswerModel: () => {
+    cycleAnswerModel: async () => {
       const list = registry.list()
       if (!list.length) return null
       const cur = s().roles.quick_answer
       const idx = cur ? list.findIndex((p) => p.id === cur.providerId) : -1
       const next = list[(idx + 1) % list.length]
-      const fallbackModel =
+      let fallbackModel =
         (next.id === cur?.providerId ? cur.model : undefined) ||
         (s().roles.deep_answer?.providerId === next.id ? s().roles.deep_answer!.model : undefined) ||
+        (s().roles.vision?.providerId === next.id ? s().roles.vision!.model : undefined) ||
         ''
+      if (!fallbackModel) {
+        const cached = await registry.models(next.id).catch(() => [])
+        fallbackModel = pickBestModel(next.preset, 'quick_answer', cached)
+      }
       if (!fallbackModel) return null
       const prev = structuredClone(s())
       settings.patch({ roles: { quick_answer: { providerId: next.id, model: fallbackModel } } })

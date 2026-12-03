@@ -199,7 +199,7 @@ export class AsrManager {
         threads: this.cfg.threads,
         beamSize: this.cfg.backend === 'cuda' || this.cfg.backend === 'vulkan' || process.platform === 'darwin' ? 5 : undefined,
         onLog: (line) => {
-          if (/error|fail|cuda|gpu/i.test(line)) this.ev.log('asr_log', line)
+          if (/error|fail|cuda|vulkan|gpu/i.test(line)) this.ev.log('asr_log', line)
         },
         onExit: (code) => {
           if (this.sidecar !== sc) return // a server that was replaced or stopped on purpose
@@ -348,7 +348,7 @@ export class AsrManager {
     this.ev.notice?.(
       process.platform === 'darwin'
         ? t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше в «Настройки → Распознавание».', { n: this.dropped })
-        : t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше или движок CUDA в «Настройки → Распознавание».', {
+        : t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше или движок GPU (Vulkan) в «Настройки → Распознавание».', {
             n: this.dropped
           })
     )

@@ -208,16 +208,21 @@ export function diagnoseWhisperFailure(exitCode: number | null, lines: string[],
   if (mac && /library not loaded|symbol not found/.test(text))
     return t('не загрузилась библиотека whisper.cpp — переустановите движок в Терминале: brew reinstall whisper-cpp')
   const u = (exitCode ?? 0) >>> 0
+  if (/\bpreflight_timeout\b|etimedout/i.test(text))
+    return t('пробный запуск шёл слишком долго (антивирус или прогрев драйвера видеокарты) — повторите попытку')
   if (/msvcp140|vcruntime140|vcomp140|the code execution cannot proceed|не удалось запустить/.test(text) || u === 0xc0000135)
     return t('не хватает Microsoft Visual C++ Redistributable (x64) — установите его с сайта Microsoft и перезапустите')
   if (/illegal instruction|invalid opcode|unsupported instruction/.test(text) || u === 0xc000001d)
     return t('процессор, похоже, без нужных инструкций (AVX) — на старом CPU whisper.cpp может не запускаться')
-  if (/cuda|cublas|nvcuda|cudart|no cuda-capable|cublaslt/.test(text))
+  if (/(?:cuda|cublas|nvcuda|cudart).*(?:error|fail|unsupported|unavailable|invalid|memory|cannot|no cuda)|no cuda-capable|cublaslt/.test(text))
     return t('ошибка CUDA/видеокарты — обновите драйвер NVIDIA (или выберите Vulkan GPU для RTX 50xx / CPU-движок в «Настройки → Распознавание»)')
-  if (/vulkan|ggml_vulkan|vk_error|vkresult|no vulkan|spirv/.test(text))
+  if (/(?:vulkan|ggml_vulkan|vkresult).*(?:error|fail|no |cannot|unable|invalid|unsupported|-\d)|vk_error|no vulkan|spirv.*error/.test(text))
     return t('ошибка Vulkan GPU — обновите драйвер видеокарты или выберите CPU-движок в «Настройки → Распознавание»')
   // The Metal backend logs every step as ggml_metal_*, so on a Mac that prefix says nothing about the model.
-  if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|corrupt/.test(text) || (!mac && /ggml_/.test(text)))
+  if (
+    /failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|corrupt/.test(text) ||
+    (!mac && /ggml_.*(?:error|fail|invalid|bad|corrupt|unable|cannot|abort)/.test(text))
+  )
     return t('файл модели повреждён или несовместим — удалите и скачайте модель заново')
   if (/address already in use|eaddrinuse|bind.*fail/.test(text)) return t('порт занят другим процессом — закройте лишние копии и попробуйте снова')
   if (u === 0xc0000005) return t('аварийное завершение (access violation) — возможно, повреждён движок или модель; переустановите распознавание')

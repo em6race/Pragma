@@ -30,14 +30,19 @@ jobs:
       - name: Install LunarG Vulkan SDK
         shell: pwsh
         run: |
-          $ver = (Invoke-RestMethod 'https://vulkan.lunarg.com/sdk/latest/windows.txt').Trim()
-          $url = "https://sdk.lunarg.com/sdk/download/$ver/windows/VulkanSDK-$ver-Installer.exe"
-          $exe = "$env:TEMP\VulkanSDK-Installer.exe"
-          Invoke-WebRequest -Uri $url -OutFile $exe
-          Start-Process -FilePath $exe -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install' -Wait
+          $url = 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe'
+          $exe = "$env:TEMP\vulkan-sdk.exe"
+          curl.exe -fsSL -o $exe $url
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download vulkan-sdk.exe ($LASTEXITCODE)" }
+          $p = Start-Process -FilePath $exe -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Vulkan SDK installer exited with $($p.ExitCode)" }
           Remove-Item $exe -Force
-          "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $glslc = Get-ChildItem -Path 'C:\VulkanSDK' -Filter 'glslc.exe' -Recurse | Select-Object -First 1
+          if (-not $glslc) { throw 'glslc.exe not found under C:\VulkanSDK' }
+          $binDir = $glslc.DirectoryName
+          $sdkRoot = Split-Path -Parent $binDir
+          "VULKAN_SDK=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $binDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Export hybrid-GPU high-performance symbols
         shell: python

@@ -44,36 +44,51 @@ jobs:
           "VULKAN_SDK=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $binDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      - name: Ensure SPIRV-Headers CMake package in Vulkan SDK
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem -Path $env:VULKAN_SDK -Filter 'SPIRV-HeadersConfig.cmake' -Recurse -ErrorAction SilentlyContinue
+          if (-not $found) {
+            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git spirv-headers
+            cmake -S spirv-headers -B spirv-build -DCMAKE_INSTALL_PREFIX="$env:VULKAN_SDK"
+            if ($LASTEXITCODE -ne 0) { throw "SPIRV-Headers configure failed ($LASTEXITCODE)" }
+            cmake --install spirv-build
+            if ($LASTEXITCODE -ne 0) { throw "SPIRV-Headers install failed ($LASTEXITCODE)" }
+          }
+
       - name: Export hybrid-GPU high-performance symbols
         shell: python
         run: |
           from pathlib import Path
+          import textwrap
           p = Path('whisper-cpp/examples/server/server.cpp')
           code = p.read_text(encoding='utf-8')
-          hook = '''
+          hook = textwrap.dedent('''
           #ifdef _WIN32
           extern "C" {
             __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
             __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
           }
           #endif
-          '''
+          ''')
           p.write_text(code + '\n' + hook, encoding='utf-8')
 
       - name: Configure & build whisper-server (Vulkan)
         shell: pwsh
         run: |
-          cmake -S whisper-cpp -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -S whisper-cpp -B build -A x64 `
             -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:VULKAN_SDK" `
             -DBUILD_SHARED_LIBS=ON `
             -DGGML_NATIVE=OFF `
-            -DGGML_BACKEND_DL=ON `
-            -DGGML_CPU_ALL_VARIANTS=ON `
             -DGGML_VULKAN=ON `
             -DWHISPER_SDL2=OFF `
             -DWHISPER_BUILD_TESTS=OFF `
-            -DWHISPER_BUILD_EXAMPLES=ON
+            -DWHISPER_BUILD_EXAMPLES=ON `
+            -DWHISPER_BUILD_SERVER=ON
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)" }
           cmake --build build --target whisper-server --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "CMake build failed ($LASTEXITCODE)" }
 
       - name: Package and verify whisper-bin-win-vulkan-x64.zip
         shell: pwsh

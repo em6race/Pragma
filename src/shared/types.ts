@@ -285,6 +285,15 @@ export interface TelegramSettings {
   hasToken?: boolean
 }
 
+export type AsrBackend = 'cpu' | 'vulkan' | 'cuda'
+
+export interface GpuInfo {
+  hasNvidia: boolean
+  hasVulkanGpu: boolean
+  isBlackwell: boolean
+  gpuName: string | null
+}
+
 export interface Settings {
   onboarded: boolean
   uiLang: UiLang
@@ -294,7 +303,7 @@ export interface Settings {
   screenAwareDefense: boolean
   offline: boolean
   autoAnswer: boolean
-  asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number; aiCorrection?: boolean }
+  asr: { backend: AsrBackend; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number; aiCorrection?: boolean }
   audio: { micDeviceId: string | null; systemDeviceId: string | null; captureMic: boolean; captureSystem: boolean; endOfSpeech: EndOfSpeech }
   contextWindowMin: number
   overlay: OverlaySettings

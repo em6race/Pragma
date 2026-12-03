@@ -5,7 +5,9 @@ import { delimiter, isAbsolute, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { FetchFn } from '../providers/adapter'
 
-export type AsrBackend = 'cpu' | 'cuda'
+import type { AsrBackend } from '@shared/types'
+
+export type { AsrBackend }
 
 export interface ModelAsset {
   name: string
@@ -58,6 +60,12 @@ export const BINARIES: Record<AsrBackend, { url: string; sha256: string; sizeMb:
     sha256: '6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb',
     sizeMb: 9,
     label: 'whisper.cpp (CPU)'
+  },
+  vulkan: {
+    url: 'https://github.com/em6race/Pragma/releases/download/asr-vulkan-b5907-v3/whisper-bin-win-vulkan-x64.zip',
+    sha256: '39cbc7b86c9008fa64c57f0348ad65df024035bda94f6d1fd5049fb732db9814',
+    sizeMb: 14,
+    label: 'whisper.cpp (Vulkan GPU)'
   },
   cuda: {
     url: `https://github.com/ggml-org/whisper.cpp/releases/download/${RELEASE}/whisper-bin-win-cuda-12.4.0-x64.zip`,

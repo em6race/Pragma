@@ -78,7 +78,11 @@ export async function checkEnvironment(d: PreflightDeps): Promise<{ facts: EnvFa
 }
 
 /** After the small engine archive is unpacked and before the large model: does the server binary start at all? */
-export async function checkServer(d: PreflightDeps, serverPath: string): Promise<PreflightIssue[]> {
+export async function checkServer(
+  d: PreflightDeps,
+  serverPath: string,
+  onRawFailure?: (info: { code: number | null; output: string[] }) => void
+): Promise<PreflightIssue[]> {
   const issues: PreflightIssue[] = []
   const missing = d.platform === 'win32' ? VC_DLLS.filter((f) => !d.exists(join(d.system32, f)) && !d.exists(join(dirname(serverPath), f))) : []
   let run: { code: number | null; output: string[] }
@@ -87,6 +91,7 @@ export async function checkServer(d: PreflightDeps, serverPath: string): Promise
   } catch (e) {
     run = { code: null, output: [e instanceof Error ? e.message : String(e)] }
   }
+  if (run.code !== 0) onRawFailure?.(run)
   const hint = run.code === 0 ? null : diagnoseWhisperFailure(run.code, run.output, d.platform)
   if (missing.length && (run.code !== 0 || hint === diagnoseWhisperFailure(0xc0000135, [])))
     issues.push({ id: 'vcredist', fatal: true, message: t(MSG.vcredist) })

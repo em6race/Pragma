@@ -2,11 +2,13 @@ import type { MediaAccessReport, PrivacyPane } from '@shared/media'
 import type {
   AnswerKind,
   AppSnapshot,
+  AsrBackend,
   AsrInstallResult,
   CutWhen,
   AsrStatus,
   DeepPartial,
   DiagReport,
+  GpuInfo,
   KnowledgeDoc,
   ModelInfo,
   OmniRouteStatus,
@@ -176,10 +178,11 @@ export const api = {
   },
   asr: {
     status: () => call<AsrStatus>('km:asr:status'),
-    install: (backend: 'cpu' | 'cuda', model: string, force = false) => call<AsrInstallResult>('km:asr:install', backend, model, force)
+    install: (backend: AsrBackend, model: string, force = false) => call<AsrInstallResult>('km:asr:install', backend, model, force)
   },
   installOcr: () => call<void>('km:ocr:install'),
   hasNvidia: () => call<boolean>('km:gpu'),
+  gpuInfo: () => call<GpuInfo>('km:gpuInfo'),
   media: {
     access: () => call<MediaAccessReport>('km:media:access'),
     openPrivacy: (kind: PrivacyPane) => call<void>('km:media:openPrivacy', kind)

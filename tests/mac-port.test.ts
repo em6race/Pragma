@@ -122,6 +122,8 @@ describe('the speech engine on Windows', () => {
   it('is still downloaded from the release', async () => {
     await expect(onWindows().downloadBinary('cpu', () => {})).rejects.toThrow('no network in tests')
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('whisper-bin-x64.zip'), expect.anything())
+    await expect(onWindows().downloadBinary('vulkan', () => {})).rejects.toThrow('no network in tests')
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('whisper-bin-win-vulkan-x64.zip'), expect.anything())
   })
 })
 

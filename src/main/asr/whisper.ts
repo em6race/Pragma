@@ -1,8 +1,9 @@
 import { t } from '@shared/i18n'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Lang } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
 
@@ -212,7 +213,9 @@ export function diagnoseWhisperFailure(exitCode: number | null, lines: string[],
   if (/illegal instruction|invalid opcode|unsupported instruction/.test(text) || u === 0xc000001d)
     return t('процессор, похоже, без нужных инструкций (AVX) — на старом CPU whisper.cpp может не запускаться')
   if (/cuda|cublas|nvcuda|cudart|no cuda-capable|cublaslt/.test(text))
-    return t('ошибка CUDA/видеокарты — обновите драйвер NVIDIA или выберите CPU-движок в «Настройки → Распознавание»')
+    return t('ошибка CUDA/видеокарты — обновите драйвер NVIDIA (или выберите Vulkan GPU для RTX 50xx / CPU-движок в «Настройки → Распознавание»)')
+  if (/vulkan|ggml_vulkan|vk_error|vkresult|no vulkan|spirv/.test(text))
+    return t('ошибка Vulkan GPU — обновите драйвер видеокарты или выберите CPU-движок в «Настройки → Распознавание»')
   // The Metal backend logs every step as ggml_metal_*, so on a Mac that prefix says nothing about the model.
   if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|corrupt/.test(text) || (!mac && /ggml_/.test(text)))
     return t('файл модели повреждён или несовместим — удалите и скачайте модель заново')
@@ -232,6 +235,20 @@ function spawnFailure(e: unknown): Error {
         ? t('запуск заблокирован (антивирус или права доступа) — добавьте папку приложения в исключения')
         : t('файл движка повреждён или заблокирован антивирусом — установите распознавание заново')
   return new Error(t('Не удалось запустить whisper-server ({code}): {hint}', { code, hint }))
+}
+
+/** Registers whisper-server.exe for High Performance discrete GPU selection on Windows hybrid laptops (Optimus / MSHybrid). */
+export function ensureHighPerformanceGpu(serverPath: string): Promise<void> {
+  if (process.platform !== 'win32' || !serverPath || !existsSync(serverPath)) return Promise.resolve()
+  const regExe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe')
+  return new Promise((resolve) => {
+    execFile(
+      regExe,
+      ['add', 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences', '/v', serverPath, '/t', 'REG_SZ', '/d', 'GpuPreference=2;', '/f'],
+      { windowsHide: true, timeout: 3000 },
+      () => resolve()
+    )
+  })
 }
 
 export class WhisperSidecar {

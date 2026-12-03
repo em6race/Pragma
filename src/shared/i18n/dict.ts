@@ -80,10 +80,20 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'процесор, схоже, без потрібних інструкцій (AVX) — на старому CPU whisper.cpp може не запускатися',
     '处理器似乎缺少所需指令（AVX）— whisper.cpp 可能无法在旧 CPU 上运行'
   ],
-  'ошибка CUDA/видеокарты — обновите драйвер NVIDIA или выберите CPU-движок в «Настройки → Распознавание»': [
-    'CUDA/GPU error — update the NVIDIA driver or choose the CPU engine in «Settings → Recognition»',
-    'помилка CUDA/відеокарти — оновіть драйвер NVIDIA або виберіть CPU-рушій у «Налаштування → Розпізнавання»',
-    'CUDA/显卡错误 — 请更新 NVIDIA 驱动，或在“设置 → 语音识别”中选择 CPU 引擎'
+  'ошибка CUDA/видеокарты — обновите драйвер NVIDIA (или выберите Vulkan GPU для RTX 50xx / CPU-движок в «Настройки → Распознавание»)': [
+    'CUDA/GPU error — update the NVIDIA driver (or choose Vulkan GPU for RTX 50xx / CPU engine in «Settings → Recognition»)',
+    'помилка CUDA/відеокарти — оновіть драйвер NVIDIA (або виберіть Vulkan GPU для RTX 50xx / CPU-рушій у «Налаштування → Розпізнавання»)',
+    'CUDA/显卡错误 — 请更新 NVIDIA 驱动（或在“设置 → 语音识别”中为 RTX 50xx 选择 Vulkan GPU / CPU 引擎）'
+  ],
+  'ошибка Vulkan GPU — обновите драйвер видеокарты или выберите CPU-движок в «Настройки → Распознавание»': [
+    'Vulkan GPU error — update the graphics driver or choose the CPU engine in «Settings → Recognition»',
+    'помилка Vulkan GPU — оновіть драйвер відеокарти або виберіть CPU-рушій у «Налаштування → Розпізнавання»',
+    'Vulkan GPU 错误 — 请更新显卡驱动，或在“设置 → 语音识别”中选择 CPU 引擎'
+  ],
+  'CUDA 12.4 не поддерживает видеокарты RTX 50xx (Blackwell). Выберите Vulkan GPU или CPU-версию.': [
+    'CUDA 12.4 does not support RTX 50xx (Blackwell) GPUs. Choose Vulkan GPU or the CPU engine.',
+    'CUDA 12.4 не підтримує відеокарти RTX 50xx (Blackwell). Оберіть Vulkan GPU або CPU-версію.',
+    'CUDA 12.4 不支持 RTX 50xx (Blackwell) 显卡。请选择 Vulkan GPU 或 CPU 引擎。'
   ],
   'файл модели повреждён или несовместим — удалите и скачайте модель заново': [
     'the model file is corrupt or incompatible — delete it and download the model again',
@@ -1051,19 +1061,22 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '≈2 с на фразу — повільніше, але краще з акцентами.',
     '每句约 2 秒 — 较慢，但对口音识别更好。'
   ],
-  'Максимум (видеокарта NVIDIA)': ['Maximum (NVIDIA GPU)', 'Максимум (відеокарта NVIDIA)', '最高（NVIDIA 显卡）'],
-  '≈1.3 ГБ': ['≈1.3 GB', '≈1.3 ГБ', '≈1.3 GB'],
-  '≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.': [
-    '≈0.1 s per phrase and the best accuracy. The first run warms up for up to 30 s.',
-    '≈0.1 с на фразу і найкраща точність. Перший запуск прогрівається до 30 с.',
-    '每句约 0.1 秒，准确度最高。首次运行需预热最多 30 秒。'
+  'Максимум (видеокарта GPU)': ['Maximum (Vulkan GPU)', 'Максимум (відеокарта GPU)', '最高（Vulkan GPU 显卡）'],
+  '≈590 МБ': ['≈590 MB', '≈590 МБ', '≈590 MB'],
+  '≈1.1 ГБ': ['≈1.1 GB', '≈1.1 ГБ', '≈1.1 GB'],
+  '≈0.1 с на фразу на NVIDIA (RTX 30xx–50xx), AMD или Intel GPU. Автовыбор дискретной видеокарты.': [
+    '≈0.1 s per phrase on NVIDIA (RTX 30xx–50xx), AMD, or Intel GPU. Auto-selects discrete GPU.',
+    '≈0.1 с на фразу на NVIDIA (RTX 30xx–50xx), AMD або Intel GPU. Автовибір дискретної відеокарти.',
+    '在 NVIDIA (RTX 30xx–50xx)、AMD 或 Intel 显卡上每句约 0.1 秒。自动选择独立显卡。'
   ],
   'Смешанный — автоопределение (медленнее)': ['Mixed — auto-detect (slower)', 'Змішана — автовизначення (повільніше)', '混合 — 自动检测（较慢）'],
   'Загрузка {size}': ['Download {size}', 'Завантаження {size}', '下载 {size}'],
-  'NVIDIA не найдена': ['NVIDIA not found', 'NVIDIA не знайдено', '未找到 NVIDIA'],
+  'GPU не найдена': ['GPU not found', 'GPU не знайдено', '未找到 GPU'],
   Установлено: ['Installed', 'Встановлено', '已安装'],
   Доустановить: ['Finish install', 'Довстановити', '补全安装'],
   'Установить и выбрать': ['Install and select', 'Встановити й вибрати', '安装并选择'],
+  'Установить Vulkan GPU': ['Install Vulkan GPU', 'Встановити Vulkan GPU', '安装 Vulkan GPU'],
+  'Установить CPU-версию': ['Install CPU engine', 'Встановити CPU-версію', '安装 CPU 版本'],
   'Загрузка: {name} — {v} / {v2} МБ': ['Downloading: {name} — {v} / {v2} MB', 'Завантаження: {name} — {v} / {v2} МБ', '正在下载：{name} — {v} / {v2} MB'],
   'Модели проверяются по SHA-256 после загрузки.': [
     'Models are verified by SHA-256 after download.',
@@ -1954,16 +1967,15 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Версия {v}': ['Version {v}', 'Версія {v}', '版本 {v}'],
   'Обновление скачивается: {p}%': ['Downloading update: {p}%', 'Оновлення завантажується: {p}%', '正在下载更新：{p}%'],
   'Установлена последняя версия': ['You are up to date', 'Установлена остання версія', '已是最新版本'],
-  'Large v3 — точнее SK/UK (NVIDIA)': [
-    'Large v3 — higher SK/UK (NVIDIA)',
-    'Large v3 — точніше SK/UK (NVIDIA)',
-    'Large v3 — 斯/乌语更准确 (NVIDIA)'
+  'Large v3 — точнее SK/UK (GPU)': [
+    'Large v3 — higher SK/UK (GPU)',
+    'Large v3 — точніше SK/UK (GPU)',
+    'Large v3 — 斯/乌语更准确 (GPU)'
   ],
-  '≈1.7 ГБ': ['≈1.7 GB', '≈1.7 ГБ', '≈1.7 GB'],
-  'Полный декодер — заметно лучше слышит словацкий и украинский, но требует NVIDIA GPU.': [
-    'Full decoder — much better on Slovak and Ukrainian, requires NVIDIA GPU.',
-    'Повний декодер — помітно краще чує словацьку й українську, але потребує NVIDIA GPU.',
-    '完整解码器 — 斯洛伐克语和乌克兰语识别明显更准，需要 NVIDIA GPU。'
+  'Полный декодер — заметно лучше слышит словацкий и украинский на видеокарте (RTX 30xx–50xx, AMD, Intel).': [
+    'Full decoder — much better on Slovak and Ukrainian using GPU (RTX 30xx–50xx, AMD, Intel).',
+    'Повний декодер — помітно краще чує словацьку й українську на відеокарті (RTX 30xx–50xx, AMD, Intel).',
+    '完整解码器 — 在显卡（RTX 30xx–50xx、AMD、Intel）上对斯洛伐克语和乌克兰语识别明显更准。'
   ],
   'Large v3 (SK/UK)': ['Large v3 (SK/UK)', 'Large v3 (SK/UK)', 'Large v3 (SK/UK)'],
   '≈1.0 ГБ': ['≈1.0 GB', '≈1.0 ГБ', '≈1.0 GB'],

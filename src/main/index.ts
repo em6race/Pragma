@@ -14,6 +14,7 @@ import {
   shell,
   Tray
 } from 'electron'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { cpus, homedir, release, totalmem, userInfo } from 'node:os'
@@ -22,8 +23,10 @@ import type { PrivacyPane } from '@shared/media'
 import type {
   AnswerKind,
   AppSnapshot,
+  AsrBackend,
   AsrInstallResult,
   DeepPartial,
+  GpuInfo,
   KnowledgeDoc,
   Lang,
   ModelRole,
@@ -38,12 +41,13 @@ import type {
   ShortcutResult,
   Source
 } from '@shared/types'
-import { AsrAssets, type AsrBackend } from './asr/assets'
+import { AsrAssets } from './asr/assets'
 import { fallbackNotifier } from './audioNotice'
 import { NativeLoopback } from './audio/loopback'
 import { SYSTEM_FALLBACK } from '@shared/loopback'
 import { AsrManager } from './asr/manager'
 import { checkEnvironment, checkServer, systemPreflightDeps, type EnvFacts } from './asr/preflight'
+import { ensureHighPerformanceGpu } from './asr/whisper'
 import { SileroGate } from './asr/silero'
 import { BudgetManager } from './budget/budget'
 import { extractInProcess } from './context/import-host'
@@ -808,9 +812,36 @@ function lockDownSessions(): void {
   })
 }
 
-async function hasNvidia(): Promise<boolean> {
+let cachedGpuInfo: GpuInfo | null = null
+
+function queryNvidiaGpuName(): Promise<string | null> {
+  if (process.platform !== 'win32') return Promise.resolve(null)
+  return new Promise((resolve) => {
+    execFile('nvidia-smi', ['--query-gpu=name', '--format=csv,noheader'], { windowsHide: true, timeout: 1500 }, (err, stdout) => {
+      if (err || !stdout) return resolve(null)
+      const name = stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean)
+      resolve(name ?? null)
+    })
+  })
+}
+
+async function getGpuInfo(): Promise<GpuInfo> {
+  if (cachedGpuInfo) return cachedGpuInfo
   const info = (await app.getGPUInfo('basic')) as { gpuDevice?: { vendorId: number; active?: boolean }[] }
-  return (info.gpuDevice ?? []).some((g) => g.vendorId === 0x10de)
+  const devs = info.gpuDevice ?? []
+  const hasNvidia = devs.some((g) => g.vendorId === 0x10de)
+  const hasVulkanGpu = devs.some((g) => g.vendorId === 0x10de || g.vendorId === 0x1002 || g.vendorId === 0x8086)
+  const gpuName = hasNvidia ? await queryNvidiaGpuName() : null
+  const isBlackwell = /\b(rtx\s*50\d\d|rtx\s*pro\s*\d+\s*blackwell|b[12]00|blackwell)\b/i.test(gpuName ?? '')
+  cachedGpuInfo = { hasNvidia, hasVulkanGpu, isBlackwell, gpuName }
+  return cachedGpuInfo
+}
+
+async function hasNvidia(): Promise<boolean> {
+  return (await getGpuInfo()).hasNvidia
 }
 
 function handle(channel: string, fn: (...args: never[]) => unknown): void {
@@ -1159,10 +1190,32 @@ function registerIpc(): void {
       }
       const early = block(env.issues)
       if (early) return early
+      if (backend === 'cuda' && !force) {
+        const gpu = await getGpuInfo().catch(() => null)
+        if (gpu?.isBlackwell) {
+          const msg = t('CUDA 12.4 не поддерживает видеокарты RTX 50xx (Blackwell). Выберите Vulkan GPU или CPU-версию.')
+          asr.setDownload(null, msg)
+          return { ok: false, blocked: [{ id: 'server', fatal: true, message: msg }] }
+        }
+      }
       if (!assets.serverPath(backend)) await assets.downloadBinary(backend, progress)
       const server = assets.serverPath(backend)
-      const serverIssues = server && process.platform === 'win32' ? await checkServer(deps, server) : []
-      if (serverIssues.length) log('asr_preflight_server', { backend, issues: serverIssues.map((i) => i.message) })
+      if (server && backend !== 'cpu') await ensureHighPerformanceGpu(server)
+      const rawFailure: { current: { code: number | null; output: string[] } | null } = { current: null }
+      const serverIssues =
+        server && process.platform === 'win32'
+          ? await checkServer(deps, server, (r) => {
+              rawFailure.current = r
+            })
+          : []
+      if (serverIssues.length) {
+        log('asr_preflight_server', {
+          backend,
+          code: rawFailure.current?.code ?? null,
+          tail: rawFailure.current?.output.slice(-6) ?? [],
+          issues: serverIssues.map((i) => i.message)
+        })
+      }
       const late = block(serverIssues)
       if (late) return late
       if (!assets.hasModel(model)) await assets.downloadModel(model, progress)
@@ -1180,6 +1233,7 @@ function registerIpc(): void {
   })
   handle('km:ocr:install', () => ocr.install().then(updateLlmStatus))
   handle('km:gpu', () => hasNvidia())
+  handle('km:gpuInfo', () => getGpuInfo())
 
   handle('km:diagnostics', () =>
     runDiagnostics({
@@ -1202,6 +1256,7 @@ function registerIpc(): void {
   handle('km:diagnostics:report', async () => {
     if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps(loopbackExe)).catch(() => null))?.facts ?? null
     const st = s()
+    const gpu = await getGpuInfo().catch(() => null)
     return buildReport({
       version: `${app.getVersion()} (${BUILD_TAG})`,
       electron: process.versions.electron,
@@ -1212,7 +1267,8 @@ function registerIpc(): void {
       cores: cpus().length,
       ramGb: Math.round(totalmem() / 2 ** 30),
       homeDir: homedir(),
-      nvidia: await hasNvidia().catch(() => null),
+      nvidia: gpu?.hasNvidia ?? null,
+      gpuName: gpu?.gpuName ?? null,
       asr: asr.status,
       asrBackend: st.asr.backend,
       asrThreads: st.asr.threads,

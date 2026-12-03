@@ -2,7 +2,7 @@ import { t, tk } from '@shared/i18n'
 import { LOOPBACK_REASON } from '@shared/loopback'
 import type { MediaAccessReport, PrivacyPane } from '@shared/media'
 import { useEffect, useState } from 'react'
-import type { AsrPreflightIssue, AsrStatus, EndOfSpeech, Lang, PlaybackDevice, Source } from '@shared/types'
+import type { AsrBackend, AsrPreflightIssue, AsrStatus, EndOfSpeech, GpuInfo, Lang, PlaybackDevice, Source } from '@shared/types'
 import { api, isMac } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
 import type { Ctx } from '../App'
@@ -18,18 +18,18 @@ const WIN_ASR_OPTIONS = [
     note: tk('≈2 с на фразу — медленнее, но лучше на акцентах.')
   },
   {
-    backend: 'cuda' as const,
+    backend: 'vulkan' as const,
     model: 'turbo',
-    title: tk('Максимум (видеокарта NVIDIA)'),
-    size: tk('≈1.3 ГБ'),
-    note: tk('≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.')
+    title: tk('Максимум (видеокарта GPU)'),
+    size: tk('≈590 МБ'),
+    note: tk('≈0.1 с на фразу на NVIDIA (RTX 30xx–50xx), AMD или Intel GPU. Автовыбор дискретной видеокарты.')
   },
   {
-    backend: 'cuda' as const,
+    backend: 'vulkan' as const,
     model: 'large',
-    title: tk('Large v3 — точнее SK/UK (NVIDIA)'),
-    size: tk('≈1.7 ГБ'),
-    note: tk('Полный декодер — заметно лучше слышит словацкий и украинский, но требует NVIDIA GPU.')
+    title: tk('Large v3 — точнее SK/UK (GPU)'),
+    size: tk('≈1.1 ГБ'),
+    note: tk('Полный декодер — заметно лучше слышит словацкий и украинский на видеокарте (RTX 30xx–50xx, AMD, Intel).')
   }
 ]
 
@@ -69,18 +69,18 @@ export function AsrLangOptions() {
 }
 
 export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus | null; compact?: boolean }) {
-  const [nvidia, setNvidia] = useState<boolean | null>(null)
+  const [gpu, setGpu] = useState<GpuInfo | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [blocked, setBlocked] = useState<{ backend: 'cpu' | 'cuda'; model: string; issues: AsrPreflightIssue[] } | null>(null)
+  const [blocked, setBlocked] = useState<{ backend: AsrBackend; model: string; issues: AsrPreflightIssue[] } | null>(null)
   const [warnings, setWarnings] = useState<AsrPreflightIssue[]>([])
   useEffect(() => {
-    if (!isMac) void api.hasNvidia().then(setNvidia)
+    if (!isMac) void api.gpuInfo().then(setGpu)
   }, [])
   const cur = ctx.settings.asr
   const dl = asr?.download
 
-  const install = async (backend: 'cpu' | 'cuda', model: string, force = false) => {
+  const install = async (backend: AsrBackend, model: string, force = false) => {
     setErr(null)
     setBlocked(null)
     setWarnings([])
@@ -107,14 +107,18 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
         {ASR_OPTIONS.filter((o) => !compact || (o.model !== 'small' && o.model !== 'large')).map((o) => {
           const active = cur.backend === o.backend && cur.model === o.model
           const ready = active && asr?.binary && asr?.modelPresent
-          const disabled = busy || (o.backend === 'cuda' && nvidia === false)
+          const disabled = busy || (o.backend === 'vulkan' && gpu?.hasVulkanGpu === false)
           return (
             <div key={o.model} className={`asr-opt ${active ? 'on' : ''}`}>
               <b>{t(o.title)}</b>
               <span className="small muted">{t(o.note)}</span>
               <span className="small faint">
                 {t('Загрузка {size}', { size: t(o.size) })}
-                {o.backend === 'cuda' && nvidia === false ? ` · ${t('NVIDIA не найдена')}` : ''}
+                {o.backend === 'vulkan' && gpu?.hasVulkanGpu === false
+                  ? ` · ${t('GPU не найдена')}`
+                  : o.backend === 'vulkan' && gpu?.gpuName
+                    ? ` · ${gpu.gpuName}`
+                    : ''}
               </span>
               <button className={`btn sm ${active ? '' : 'primary'}`} disabled={disabled || !!ready} onClick={() => void install(o.backend, o.model)}>
                 {ready ? t('Установлено') : active ? t('Доустановить') : t('Установить и выбрать')}
@@ -144,7 +148,17 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
           {blocked.issues.map((i) => (
             <div key={i.id}>• {i.message}</div>
           ))}
-          <div className="row">
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {blocked.backend === 'cuda' && gpu?.hasVulkanGpu !== false && (
+              <button className="btn sm primary" disabled={busy} onClick={() => void install('vulkan', blocked.model)}>
+                {t('Установить Vulkan GPU')}
+              </button>
+            )}
+            {blocked.backend !== 'cpu' && (
+              <button className="btn sm" disabled={busy} onClick={() => void install('cpu', blocked.model === 'large' ? 'small' : 'base')}>
+                {t('Установить CPU-версию')}
+              </button>
+            )}
             <button className="btn sm" disabled={busy} onClick={() => void install(blocked.backend, blocked.model, true)}>
               {t('Всё равно установить')}
             </button>

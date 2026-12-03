@@ -8,6 +8,7 @@ import {
   buildWhisperPrompt,
   connectionLost,
   diagnoseWhisperFailure,
+  ensureHighPerformanceGpu,
   failure,
   isHallucination,
   stripPromptEcho,
@@ -187,13 +188,16 @@ export class AsrManager {
       this.refreshStatus()
       return false
     }
+    if (this.cfg.backend !== 'cpu' && server.toLowerCase().includes('asr')) {
+      await ensureHighPerformanceGpu(server)
+    }
     // I keep a local handle: by the time an await returns, this.sidecar may belong to a newer start or be null.
     const sc: WhisperSidecar = new WhisperSidecar(
       {
         serverPath: server,
         modelPath: this.assets.modelPath(this.cfg.model),
         threads: this.cfg.threads,
-        beamSize: this.cfg.backend === 'cuda' || process.platform === 'darwin' ? 5 : undefined,
+        beamSize: this.cfg.backend === 'cuda' || this.cfg.backend === 'vulkan' || process.platform === 'darwin' ? 5 : undefined,
         onLog: (line) => {
           if (/error|fail|cuda|gpu/i.test(line)) this.ev.log('asr_log', line)
         },

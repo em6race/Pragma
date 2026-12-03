@@ -1,0 +1,127 @@
+name: Build Whisper Server (Windows Vulkan)
+
+on:
+  push:
+    tags: ['asr-vulkan-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'whisper.cpp tag to build'
+        required: true
+        default: 'b5907'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout whisper.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ github.event.inputs.tag || 'b5907' }}
+          path: whisper-cpp
+          persist-credentials: false
+
+      - name: Install LunarG Vulkan SDK
+        shell: pwsh
+        run: |
+          $ver = (Invoke-RestMethod 'https://vulkan.lunarg.com/sdk/latest/windows.txt').Trim()
+          $url = "https://sdk.lunarg.com/sdk/download/$ver/windows/VulkanSDK-$ver-Installer.exe"
+          $exe = "$env:TEMP\VulkanSDK-Installer.exe"
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          Start-Process -FilePath $exe -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install' -Wait
+          Remove-Item $exe -Force
+          "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Export hybrid-GPU high-performance symbols
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path('whisper-cpp/examples/server/server.cpp')
+          code = p.read_text(encoding='utf-8')
+          hook = '''
+          #ifdef _WIN32
+          extern "C" {
+            __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+            __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+          }
+          #endif
+          '''
+          p.write_text(code + '\n' + hook, encoding='utf-8')
+
+      - name: Configure & build whisper-server (Vulkan)
+        shell: pwsh
+        run: |
+          cmake -S whisper-cpp -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_SHARED_LIBS=ON `
+            -DGGML_NATIVE=OFF `
+            -DGGML_BACKEND_DL=ON `
+            -DGGML_CPU_ALL_VARIANTS=ON `
+            -DGGML_VULKAN=ON `
+            -DWHISPER_SDL2=OFF `
+            -DWHISPER_BUILD_TESTS=OFF `
+            -DWHISPER_BUILD_EXAMPLES=ON
+          cmake --build build --target whisper-server --config Release --parallel
+
+      - name: Package and verify whisper-bin-win-vulkan-x64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path pkg\Release -Force | Out-Null
+          Get-ChildItem -Path build -Recurse -File |
+            Where-Object { ($_.Name -eq 'whisper-server.exe' -or $_.Extension -eq '.dll') -and $_.DirectoryName -match 'Release$' } |
+            Copy-Item -Destination pkg\Release\ -Force
+          if (-not (Test-Path 'pkg\Release\whisper-server.exe')) { throw 'whisper-server.exe missing' }
+          if (Test-Path "$env:VULKAN_SDK\Bin\vulkan-1.dll") {
+            Copy-Item "$env:VULKAN_SDK\Bin\vulkan-1.dll" pkg\Release\ -Force -ErrorAction SilentlyContinue
+          }
+          & .\pkg\Release\whisper-server.exe --help | Select-Object -First 8
+          if ($LASTEXITCODE -ne 0) { throw "whisper-server --help failed with $LASTEXITCODE" }
+          Compress-Archive -Path pkg\Release -DestinationPath whisper-bin-win-vulkan-x64.zip -Force
+          $h = (Get-FileHash whisper-bin-win-vulkan-x64.zip -Algorithm SHA256).Hash.ToLower()
+          $sz = (Get-Item whisper-bin-win-vulkan-x64.zip).Length
+          Write-Output "SHA256=$h SIZE=$sz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: whisper-vulkan
+          path: whisper-bin-win-vulkan-x64.zip
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/asr-vulkan-')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: whisper-vulkan
+          path: out
+      - name: Publish ASR Vulkan asset release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          zip="out/whisper-bin-win-vulkan-x64.zip"
+          sha=$(sha256sum "$zip" | awk '{print $1}')
+          sz=$(stat -c%s "$zip")
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' || true)
+          if [ -n "$existing" ]; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
+          gh release create "$TAG" "$zip" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "ASR Vulkan Engine ($TAG)" \
+            --notes "Windows x64 whisper-server built from ggml-org/whisper.cpp (Vulkan + NvOptimusEnablement + AmdPowerXpressRequestHighPerformance). Supports NVIDIA RTX 50xx/40xx/30xx, AMD Radeon, Intel Arc. SHA-256: \`$sha\`, Size: $sz bytes."

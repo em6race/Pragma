@@ -48,6 +48,12 @@ interface SetupOpts {
   timeoutMs?: number
 }
 
+const activeManagers = new Set<SessionManager>()
+afterEach(() => {
+  for (const m of activeManagers) m.stop()
+  activeManagers.clear()
+})
+
 function setup(opts: SetupOpts = {}) {
   const settings: Settings = deepMerge(DEFAULT_SETTINGS, {
     autoAnswer: opts.autoAnswer ?? true,
@@ -95,6 +101,7 @@ function setup(opts: SetupOpts = {}) {
     log: () => {},
     settleSpeech: opts.settleSpeech
   })
+  activeManagers.add(mgr)
   return { mgr, adapter, cloud, db, settings }
 }
 

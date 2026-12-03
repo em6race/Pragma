@@ -482,8 +482,10 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
           </button>
         </div>
         {editing && (
-          <div className="card" style={{ background: 'var(--surface-2)' }}>
+          <div className="card col" style={{ gap: 8, background: 'var(--surface-2)' }}>
+            {editing !== 'new' && <b>{t('Редактирование: {name}', { name: editing.label })}</b>}
             <ProviderForm
+              key={editing === 'new' ? 'new' : editing.id}
               presets={ctx.init.presets}
               initial={editing === 'new' ? undefined : editing}
               onSaved={() => void handleSaved()}

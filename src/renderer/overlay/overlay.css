@@ -27,8 +27,23 @@ body {
   -webkit-app-region: drag;
   flex: none;
 }
-.ov-head button {
+.ov-head button,
+.ov-head select {
   -webkit-app-region: no-drag;
+}
+.ov-lang {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ov-lang:hover {
+  color: var(--text);
+  border-color: var(--accent);
 }
 .ov-state {
   font-size: 12px;

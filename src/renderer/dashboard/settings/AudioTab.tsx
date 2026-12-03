@@ -23,6 +23,13 @@ const WIN_ASR_OPTIONS = [
     title: tk('Максимум (видеокарта NVIDIA)'),
     size: tk('≈1.3 ГБ'),
     note: tk('≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.')
+  },
+  {
+    backend: 'cuda' as const,
+    model: 'large',
+    title: tk('Large v3 — точнее SK/UK (NVIDIA)'),
+    size: tk('≈1.7 ГБ'),
+    note: tk('Полный декодер — заметно лучше слышит словацкий и украинский, но требует NVIDIA GPU.')
   }
 ]
 
@@ -36,6 +43,13 @@ const MAC_ASR_OPTIONS = [
     title: tk('Максимум'),
     size: tk('≈580 МБ'),
     note: tk('Large v3 Turbo — лучшая точность. Первый запуск прогревается.')
+  },
+  {
+    backend: 'cpu' as const,
+    model: 'large',
+    title: tk('Large v3 (SK/UK)'),
+    size: tk('≈1.0 ГБ'),
+    note: tk('Полный декодер — точнее на словацком и украинском, но тяжелее.')
   }
 ]
 
@@ -90,7 +104,7 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
         </div>
       )}
       <div className="asr-grid">
-        {ASR_OPTIONS.filter((o) => !compact || o.model !== 'small').map((o) => {
+        {ASR_OPTIONS.filter((o) => !compact || (o.model !== 'small' && o.model !== 'large')).map((o) => {
           const active = cur.backend === o.backend && cur.model === o.model
           const ready = active && asr?.binary && asr?.modelPresent
           const disabled = busy || (o.backend === 'cuda' && nvidia === false)
@@ -414,6 +428,14 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
             }
           />
         </label>
+        <Toggle
+          on={Boolean(s.aiCorrection)}
+          onChange={(v) => void ctx.patch({ asr: { aiCorrection: v } })}
+          label={t('AI-коррекция распознанной речи (SK / UK)')}
+          hint={t(
+            'Опционально исправляет фонетические ошибки Whisper и кириллицу в словацкой речи через быструю модель (нужен интернет; +0,3–0,6 с к фразе). Выключено по умолчанию.'
+          )}
+        />
         {asr?.lastLatencyMs != null && (
           <div className="small muted">{t('Последняя задержка распознавания: {lastLatencyMs} мс', { lastLatencyMs: asr.lastLatencyMs })}</div>
         )}

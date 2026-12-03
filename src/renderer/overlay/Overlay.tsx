@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AnswerEvent, AppSnapshot, ConvState, Settings } from '@shared/types'
+import type { AnswerEvent, AppSnapshot, ConvState, Lang, Settings } from '@shared/types'
 import { api, km } from '../lib/api'
 import { useSettingsFeed, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
@@ -133,6 +133,18 @@ export function Overlay() {
           </span>
         )}
         <span className="grow" />
+        <select
+          className="ov-lang"
+          title={t('Язык речи')}
+          value={settings.asr.language}
+          onChange={(e) => void api.patchSettings({ asr: { language: e.target.value as 'auto' | Lang } })}
+        >
+          <option value="sk">SK</option>
+          <option value="uk">UK</option>
+          <option value="auto">Auto</option>
+          <option value="ru">RU</option>
+          <option value="en">EN</option>
+        </select>
         {fullAnswer && (
           <button
             className="ov-btn"

@@ -462,25 +462,29 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
     if (hits.length >= k) break
   }
 
-  // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks.
+  // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks + a sample log/data chunk if present.
   if (!hits.length) {
-    const sortedCode = [
-      ...allChunks.filter((c) => c.kind === 'code' && SOURCE_FILE_RE.test(c.filePath ?? c.docName)),
-      ...allChunks.filter((c) => c.kind === 'code' && !SOURCE_FILE_RE.test(c.filePath ?? c.docName))
-    ]
-    for (const ch of sortedCode) {
+    const srcChunks = allChunks.filter((c) => c.kind === 'code' && SOURCE_FILE_RE.test(c.filePath ?? c.docName))
+    const dataChunks = allChunks.filter((c) => c.kind === 'code' && !SOURCE_FILE_RE.test(c.filePath ?? c.docName))
+    const cap = wholeCode ? k : Math.min(3, k)
+    const srcCap = dataChunks.length && cap >= 3 ? cap - 1 : cap
+    for (const ch of srcChunks) {
+      if (hits.length >= srcCap) break
       hits.push(ch)
-      if (hits.length >= (wholeCode ? k : Math.min(3, k))) break
+    }
+    for (const ch of dataChunks) {
+      if (hits.length >= cap) break
+      hits.push(ch)
     }
   }
   return hits
 }
 
-/** Cheap stemmer: I rely on prefix truncation — enough for BM25 over RU/UA morphology on a few pages of CV. */
+/** Cheap stemmer: I rely on prefix truncation — enough for BM25 over RU/UA/SK morphology on a few pages of docs. */
 export function tokenize(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}+#.]+/gu) ?? [])
     .map((w) => w.replace(/^\.+|\.+$/g, ''))
-    .filter((w) => w.length > 1 && !STOP.has(w))
+    .filter((w) => (w.length > 1 || /^\d$/.test(w)) && !STOP.has(w))
     .map((w) => (w.length > 6 && /\p{Script=Cyrillic}/u.test(w) ? w.slice(0, 6) : w.length > 8 ? w.slice(0, 8) : w))
 }
 

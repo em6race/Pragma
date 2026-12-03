@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BudgetManager } from '../src/main/budget/budget'
 import { buildPrompt, detectLang } from '../src/main/context/prompt'
-import { Bm25Index, chunkText, type Chunk } from '../src/main/context/retrieval'
+import { Bm25Index, chunkText, retrieveKnowledge, tokenize, type Chunk } from '../src/main/context/retrieval'
+import { classify } from '../src/main/session/detector'
 import { Db } from '../src/main/storage/db'
 import { exportSession } from '../src/main/export'
 import { redact } from '../src/main/storage/redact'
@@ -241,6 +242,31 @@ describe('retrieval + prompt', () => {
     expect(detectLang('Розкажіть про себе')).toBe('uk')
     expect(detectLang('Расскажите о себе')).toBe('ru')
     expect(detectLang('Tell me about yourself')).toBe('en')
+    expect(detectLang('Prečo máme v Nov 9 dve medzery?')).toBe('sk')
+  })
+
+  it('indexes single digits, retrieves sample logs alongside code, and prioritizes question over screen', () => {
+    expect(tokenize('чого ми маємо два пробіли 9')).toContain('9')
+    const sampleChunks: Chunk[] = [
+      { id: 'py1', documentId: 'd1', docName: 'analyza.py', kind: 'code', section: '_AUTH_RE', text: '1: _AUTH_RE = r"..."', filePath: 'analyza.py', lineStart: 1, lineEnd: 10 },
+      { id: 'log1', documentId: 'd2', docName: 'ukazka/auth.log', kind: 'code', section: 'auth.log', text: '1: Nov  9 02:00:01 srv sshd', filePath: 'ukazka/auth.log', lineStart: 1, lineEnd: 5 }
+    ]
+    const hits = retrieveKnowledge(new Bm25Index(sampleChunks), sampleChunks, 'чого ми маємо два пробіли 9', 6)
+    expect(hits.some((h) => h.docName === 'ukazka/auth.log')).toBe(true)
+
+    const p = buildPrompt({
+      question: 'чого ми маємо два пробіли 9',
+      kind: 'say',
+      profile,
+      answerLang: 'uk',
+      transcript: [],
+      earlierQuestions: [],
+      knowledge: sampleChunks,
+      screen: { task: 'review', withCode: true, codeLang: '', ocrText: 'def _platna_ip(ip): pass' }
+    })
+    expect(p.messages[0].content).toContain('ALWAYS answer the specific <question> directly FIRST')
+    expect(classify('Vysvetli, prečo to takto funguje').kind).toBe('question')
+    expect(classify('A prečo?').kind).toBe('follow_up')
   })
 })
 

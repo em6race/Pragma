@@ -13,6 +13,7 @@ const CYRILLIC = /[А-Яа-яЁёІіЇїЄєҐґ]/
 // Russian text here is data, not UI: LLM prompts, the question detector and ASR filters work on the conversation
 // language and must not change with the interface language. The i18n folder holds the dictionary itself.
 const NOT_UI = new Set([
+  'src/main/asr/whisper.ts',
   'src/main/context/prompt.ts',
   'src/main/context/retrieval.ts',
   'src/main/session/detector.ts',

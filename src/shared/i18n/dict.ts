@@ -9,6 +9,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Large v3 Turbo — найкраща точність, потрібна NVIDIA',
     'Large v3 Turbo — 准确度最高，需要 NVIDIA'
   ],
+  'Large v3 — точнее на SK/UK, нужна NVIDIA': [
+    'Large v3 — higher SK/UK accuracy, needs NVIDIA',
+    'Large v3 — точніше на SK/UK, потрібна NVIDIA',
+    'Large v3 — 斯洛伐克语/乌克兰语更准确，需要 NVIDIA'
+  ],
   'Неизвестная модель {name}': ['Unknown model {name}', 'Невідома модель {name}', '未知模型 {name}'],
   'Контрольная сумма модели не совпала ({v}…) — файл удалён': [
     'Model checksum mismatch ({v}…) — the file was deleted',
@@ -1948,5 +1953,33 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Проверяю обновления…': ['Checking for updates…', 'Перевіряю оновлення…', '正在检查更新…'],
   'Версия {v}': ['Version {v}', 'Версія {v}', '版本 {v}'],
   'Обновление скачивается: {p}%': ['Downloading update: {p}%', 'Оновлення завантажується: {p}%', '正在下载更新：{p}%'],
-  'Установлена последняя версия': ['You are up to date', 'Установлена остання версія', '已是最新版本']
+  'Установлена последняя версия': ['You are up to date', 'Установлена остання версія', '已是最新版本'],
+  'Large v3 — точнее SK/UK (NVIDIA)': [
+    'Large v3 — higher SK/UK (NVIDIA)',
+    'Large v3 — точніше SK/UK (NVIDIA)',
+    'Large v3 — 斯/乌语更准确 (NVIDIA)'
+  ],
+  '≈1.7 ГБ': ['≈1.7 GB', '≈1.7 ГБ', '≈1.7 GB'],
+  'Полный декодер — заметно лучше слышит словацкий и украинский, но требует NVIDIA GPU.': [
+    'Full decoder — much better on Slovak and Ukrainian, requires NVIDIA GPU.',
+    'Повний декодер — помітно краще чує словацьку й українську, але потребує NVIDIA GPU.',
+    '完整解码器 — 斯洛伐克语和乌克兰语识别明显更准，需要 NVIDIA GPU。'
+  ],
+  'Large v3 (SK/UK)': ['Large v3 (SK/UK)', 'Large v3 (SK/UK)', 'Large v3 (SK/UK)'],
+  '≈1.0 ГБ': ['≈1.0 GB', '≈1.0 ГБ', '≈1.0 GB'],
+  'Полный декодер — точнее на словацком и украинском, но тяжелее.': [
+    'Full decoder — more accurate on Slovak and Ukrainian, heavier.',
+    'Повний декодер — точніше на словацькій та українській, але важчий.',
+    '完整解码器 — 斯洛伐克语和乌克兰语更准确，但更占资源。'
+  ],
+  'AI-коррекция распознанной речи (SK / UK)': [
+    'AI speech transcript cleanup (SK / UK)',
+    'AI-корекція розпізнаної мови (SK / UK)',
+    'AI 语音文本纠错 (SK / UK)'
+  ],
+  'Опционально исправляет фонетические ошибки Whisper и кириллицу в словацкой речи через быструю модель (нужен интернет; +0,3–0,6 с к фразе). Выключено по умолчанию.': [
+    'Optionally fixes phonetic Whisper errors and Cyrillic artifacts in Slovak speech via your fast model (needs internet; +0.3–0.6 s per phrase). Off by default.',
+    'Опційно виправляє фонетичні помилки Whisper і кирилицю у словацькій мові через швидку модель (потрібен інтернет; +0,3–0,6 с на фразу). Вимкнено за замовчуванням.',
+    '可选：通过快速模型修正 Whisper 的音近错误及斯洛伐克语的西里尔字母误识别（需联网；每句增加约 0.3–0.6 秒）。默认关闭。'
+  ]
 }

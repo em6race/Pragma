@@ -40,6 +40,13 @@ export const MODELS: Record<string, ModelAsset> = {
     sizeMb: 574,
     sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
     label: label(tk('Large v3 Turbo — лучшая точность, нужна NVIDIA'), 'Large v3 Turbo')
+  },
+  large: {
+    name: 'large',
+    file: 'ggml-large-v3-q5_0.bin',
+    sizeMb: 1031,
+    sha256: 'd75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1',
+    label: label(tk('Large v3 — точнее на SK/UK, нужна NVIDIA'), 'Large v3')
   }
 }
 

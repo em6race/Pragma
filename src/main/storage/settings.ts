@@ -11,7 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   screenAwareDefense: true,
   offline: false,
   autoAnswer: false,
-  asr: { backend: 'cpu', model: 'base', language: 'sk', vocabulary: ['WDA_EXCLUDEFROMCAPTURE', 'WASAPI', 'SQLite', 'getopt', 'pthread', 'mutex', 'sha256'], threads: 6 },
+  asr: { backend: 'cpu', model: 'base', language: 'sk', vocabulary: ['WDA_EXCLUDEFROMCAPTURE', 'WASAPI', 'SQLite', 'getopt', 'pthread', 'mutex', 'sha256'], threads: 6, aiCorrection: false },
   audio: { micDeviceId: null, systemDeviceId: null, captureMic: false, captureSystem: true, endOfSpeech: 'reliable' },
   contextWindowMin: 3,
   overlay: {

@@ -211,7 +211,55 @@ function broadcast(channel: string, payload: unknown): void {
 function asrConfig() {
   const a = s().asr
   const language: 'auto' | Lang = a.language
-  return { backend: a.backend as AsrBackend, model: a.model, language, vocabulary: a.vocabulary, threads: a.threads }
+  return { backend: a.backend as AsrBackend, model: a.model, language, vocabulary: a.vocabulary, threads: a.threads, aiCorrection: Boolean(a.aiCorrection) }
+}
+
+async function correctTranscript(
+  text: string,
+  opts: { language: 'auto' | Lang; vocabulary: string[]; signal: AbortSignal }
+): Promise<string> {
+  const st = s()
+  const target = registry.resolve('quick_answer', st)
+  if (!target) return text
+  if (!target.isLocal && (st.offline || !st.consent.cloud)) return text
+  const langHint =
+    opts.language === 'auto'
+      ? 'Slovak (sk), Ukrainian (uk), Russian (ru), or English (en)'
+      : opts.language === 'sk'
+        ? 'Slovak (sk)'
+        : opts.language === 'uk'
+          ? 'Ukrainian (uk)'
+          : opts.language === 'ru'
+            ? 'Russian (ru)'
+            : 'English (en)'
+  const terms = opts.vocabulary.slice(0, 12).join(', ')
+  const sys = [
+    'You repair speech-to-text transcription errors ONLY. Never answer the question or add commentary.',
+    `Target spoken language hint: ${langHint}.`,
+    'Fix phonetic / cross-script mistakes (for instance Slovak words written phonetically in Cyrillic, mangled diacritics, numbers like "2,9" -> "dva, deväť" or code/file names). Preserve the intended spoken language.',
+    terms ? `Known domain terms: ${terms}.` : '',
+    'Output ONLY the corrected utterance in one line, or return the input unchanged if already valid.'
+  ]
+    .filter(Boolean)
+    .join('\n')
+  let out = ''
+  for await (const ch of target.adapter.stream(
+    {
+      model: target.model,
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user', content: text }
+      ],
+      maxTokens: 160,
+      temperature: 0
+    },
+    opts.signal
+  )) {
+    if (ch.type === 'text') out += ch.text
+  }
+  const clean = out.replace(/\s+/g, ' ').replace(/^["'«]|["'»]$/g, '').trim()
+  if (!clean || clean.length > Math.max(80, text.length * 2.5)) return text
+  return clean
 }
 
 function updateLlmStatus(): void {
@@ -1267,7 +1315,7 @@ app.whenReady().then(() => {
     silero,
     // whisper-server holds ~300 MB; I keep it for a quick restart, then give the memory back. This also covers a server
     // started by diagnostics, the installer or a settings change outside a session.
-    { idleStopMs: 3 * 60_000, inUse: () => sessionMgr.active }
+    { idleStopMs: 3 * 60_000, inUse: () => sessionMgr.active, correctText: correctTranscript }
   )
   guard.onBlocked((url, reason) => log('blocked', { url, reason }))
   lockDownSessions()

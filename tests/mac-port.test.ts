@@ -134,7 +134,7 @@ describe('model labels', () => {
 
   it('do not mention NVIDIA or the CPU on macOS', async () => {
     const { MODELS } = await load('darwin')
-    expect(Object.values(MODELS).map((m) => m.label)).toEqual(['Base', 'Small', 'Large v3 Turbo'])
+    expect(Object.values(MODELS).map((m) => m.label)).toEqual(['Base', 'Small', 'Large v3 Turbo', 'Large v3'])
   })
 
   it('are the same as before on Windows', async () => {

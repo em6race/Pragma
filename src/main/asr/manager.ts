@@ -3,7 +3,18 @@ import type { AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
 import { AsrAssets, MAC_INSTALL_HINT, MODELS, type AsrBackend } from './assets'
 import type { SileroGate } from './silero'
-import { applyVocabulary, connectionLost, diagnoseWhisperFailure, failure, isHallucination, stripTags, WhisperSidecar, type WhisperResult } from './whisper'
+import {
+  applyVocabulary,
+  buildWhisperPrompt,
+  connectionLost,
+  diagnoseWhisperFailure,
+  failure,
+  isHallucination,
+  stripPromptEcho,
+  stripTags,
+  WhisperSidecar,
+  type WhisperResult
+} from './whisper'
 
 // Silero needs at least this much detected speech in a clip; below it the clip is music/noise/silence and never reaches whisper.
 const MIN_SPEECH_S = 0.2
@@ -48,6 +59,7 @@ export interface AsrConfig {
   language: 'auto' | Lang
   vocabulary: string[]
   threads: number
+  aiCorrection?: boolean
 }
 
 export interface AsrEvents {
@@ -58,16 +70,19 @@ export interface AsrEvents {
   notice?(text: string): void
 }
 
-const LANGS = new Set(['ru', 'uk', 'en'])
+const LANGS = new Set(['ru', 'uk', 'en', 'sk'])
 
 // A server that has run this long without crashing has proven itself, so the crash budget starts over.
 const STABLE_MS = 60_000
+const AI_CORRECTION_TIMEOUT_MS = 2200
 
 export interface AsrManagerOptions {
   /** Stop whisper-server after this long without work and with nothing holding it (it keeps ~300 MB). 0 disables. */
   idleStopMs?: number
   /** True while something (an active session) wants the server kept warm. */
   inUse?: () => boolean
+  /** Optional LLM post-correction hook for final utterances (fixes cross-script/phonetic errors). */
+  correctText?: (text: string, opts: { language: 'auto' | Lang; vocabulary: string[]; signal: AbortSignal }) => Promise<string>
 }
 
 /**
@@ -178,6 +193,7 @@ export class AsrManager {
         serverPath: server,
         modelPath: this.assets.modelPath(this.cfg.model),
         threads: this.cfg.threads,
+        beamSize: this.cfg.backend === 'cuda' || process.platform === 'darwin' ? 5 : undefined,
         onLog: (line) => {
           if (/error|fail|cuda|gpu/i.test(line)) this.ev.log('asr_log', line)
         },
@@ -335,11 +351,17 @@ export class AsrManager {
   }
 
   /** One request with a deadline; on a timeout the server is presumed hung, so I kill and restart it. */
-  private async request(sc: WhisperSidecar, pcm: Int16Array, lang: AsrConfig['language'], timeoutMs: number): Promise<WhisperResult> {
+  private async request(
+    sc: WhisperSidecar,
+    pcm: Int16Array,
+    lang: AsrConfig['language'],
+    timeoutMs: number,
+    prompt = ''
+  ): Promise<WhisperResult> {
     const ctl = new AbortController()
     const timer = setTimeout(() => ctl.abort(), timeoutMs)
     try {
-      return await sc.transcribe(pcm, lang, '', ctl.signal)
+      return await sc.transcribe(pcm, lang, prompt, ctl.signal)
     } catch (e) {
       if (ctl.signal.aborted) this.hung(sc, timeoutMs)
       throw e
@@ -373,17 +395,23 @@ export class AsrManager {
   }
 
   /** A phrase whose connection was lost is sent once more; a partial is not, the next one covers it. */
-  private async recognize(sc: WhisperSidecar, job: AsrJob, lang: AsrConfig['language'], gen: number): Promise<WhisperResult> {
+  private async recognize(
+    sc: WhisperSidecar,
+    job: AsrJob,
+    lang: AsrConfig['language'],
+    prompt: string,
+    gen: number
+  ): Promise<WhisperResult> {
     const timeoutMs = requestTimeoutMs(job.pcm.length / 16)
     try {
-      return await this.request(sc, job.pcm, lang, timeoutMs)
+      return await this.request(sc, job.pcm, lang, timeoutMs, prompt)
     } catch (e) {
       if (!job.final || gen !== this.gen || !connectionLost(e)) throw e
       this.ev.log('asr_retry', failure(e))
       await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
       const again = await this.server(gen)
       if (!again) throw e
-      return await this.request(again, job.pcm, lang, timeoutMs)
+      return await this.request(again, job.pcm, lang, timeoutMs, prompt)
     }
   }
 
@@ -428,8 +456,8 @@ export class AsrManager {
           continue
         }
         try {
-          // No vocabulary in the prompt: whisper.cpp echoes the prompt on noise (phantom "Docker"/"Kubernetes").
-          const r = await this.recognize(sc, job, lang, gen)
+          const prompt = buildWhisperPrompt(lang, this.cfg.vocabulary)
+          const r = await this.recognize(sc, job, lang, prompt, gen)
           if (gen !== this.gen) {
             if (job.final) this.emit(job, '', null)
             continue
@@ -439,9 +467,26 @@ export class AsrManager {
             this.ev.status(this.st)
             this.ev.log('asr_latency', { ms: r.ms, audioMs: Math.round(job.pcm.length / 16), lang, model: this.cfg.model, backend: this.cfg.backend })
           }
-          const garbage = isHallucination(r.text) || (r.noSpeech > 0.6 && r.avgLogprob < -1)
-          let text = garbage ? '' : stripTags(r.text)
+          const dePrompted = stripPromptEcho(r.text, prompt)
+          const garbage = !dePrompted || isHallucination(dePrompted) || (r.noSpeech > 0.6 && r.avgLogprob < -1)
+          let text = garbage ? '' : stripTags(dePrompted)
           if (text) text = applyVocabulary(text, this.cfg.vocabulary)
+          if (text && job.final && this.cfg.aiCorrection && this.opts.correctText) {
+            const ctl = new AbortController()
+            const timer = setTimeout(() => ctl.abort(), AI_CORRECTION_TIMEOUT_MS)
+            try {
+              const cleaned = await this.opts.correctText(text, { language: lang, vocabulary: this.cfg.vocabulary, signal: ctl.signal })
+              if (cleaned && cleaned.trim().length >= 2) text = cleaned.trim()
+            } catch {
+              // Keep raw transcript when AI correction fails or times out
+            } finally {
+              clearTimeout(timer)
+            }
+            if (gen !== this.gen) {
+              this.emit(job, '', null)
+              continue
+            }
+          }
           this.emit(job, text, r.lang && LANGS.has(r.lang) ? r.lang : null)
         } catch (e) {
           if (gen === this.gen) this.ev.log('asr_error', failure(e))

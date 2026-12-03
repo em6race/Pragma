@@ -738,7 +738,7 @@ export class SessionManager {
     }
     let resolvedScreen = screen
     const isScreenRef = q.kind === 'screen_reference' || classify(q.text).kind === 'screen_reference'
-    const needsAutoScreen = s.screenAwareDefense || isScreenRef
+    const needsAutoScreen = q.trigger === 'telegram' ? isScreenRef : s.screenAwareDefense || isScreenRef
     if (!resolvedScreen && needsAutoScreen && this.d.captureAutoScreen && kind === 'say') {
       try {
         const autoScreen = await this.d.captureAutoScreen()

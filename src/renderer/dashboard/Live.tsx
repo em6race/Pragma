@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AnswerEvent, AppSnapshot } from '@shared/types'
+import type { AnswerEvent, AppSnapshot, Lang } from '@shared/types'
 import { api } from '../lib/api'
 import { t } from '@shared/i18n'
 import { SYSTEM_FALLBACK } from '@shared/loopback'
@@ -107,11 +107,26 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
 
       <div className="live-grid">
         <section className="card col transcript">
-          <div className="row between">
+          <div className="row between wrap" style={{ gap: 8 }}>
             <h2>{t('Транскрипт')}</h2>
-            <span className="faint small">
-              {t('локально · последние {contextWindowMin} мин идут в контекст', { contextWindowMin: ctx.settings.contextWindowMin })}
-            </span>
+            <div className="row" style={{ gap: 8 }}>
+              <select
+                className="input"
+                style={{ width: 'auto', padding: '2px 8px', fontSize: 12 }}
+                title={t('Язык речи')}
+                value={ctx.settings.asr.language}
+                onChange={(e) => void ctx.patch({ asr: { language: e.target.value as 'auto' | Lang } })}
+              >
+                <option value="sk">🇸🇰 SK</option>
+                <option value="uk">🇺🇦 UK</option>
+                <option value="auto">🌐 Auto</option>
+                <option value="ru">RU</option>
+                <option value="en">EN</option>
+              </select>
+              <span className="faint small">
+                {t('локально · последние {contextWindowMin} мин идут в контекст', { contextWindowMin: ctx.settings.contextWindowMin })}
+              </span>
+            </div>
           </div>
           <div className="scroll tr-list" ref={tr}>
             {snap.segments.map((s) => (

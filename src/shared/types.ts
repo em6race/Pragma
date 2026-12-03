@@ -294,7 +294,7 @@ export interface Settings {
   screenAwareDefense: boolean
   offline: boolean
   autoAnswer: boolean
-  asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number }
+  asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number; aiCorrection?: boolean }
   audio: { micDeviceId: string | null; systemDeviceId: string | null; captureMic: boolean; captureSystem: boolean; endOfSpeech: EndOfSpeech }
   contextWindowMin: number
   overlay: OverlaySettings

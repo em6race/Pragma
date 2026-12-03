@@ -20,6 +20,7 @@ const HALLUCINATIONS = [
   /^(продолжение следует|субтитры (сделал|создавал|делал)|редактор субтитров|спасибо за просмотр|подписывайтесь)/i,
   /^(thank you( so much)? for watching|thanks for watching|please subscribe|subtitles by)/i,
   /^(дякую за перегляд|субтитри)/i,
+  /^(ďakujem( vám| pekne)? za pozornosť|titulky|pokračovanie nabudúce|prihláste sa na odber)/i,
   /^[.\s…♪]*$/
 ]
 
@@ -82,6 +83,58 @@ export function applyVocabulary(text: string, vocab: string[]): string {
   })
 }
 
+const SCRIPT_ANCHORS: Record<'auto' | Lang, string> = {
+  sk: 'Softvérová bezpečnosť, operačné systémy, funkcia, riadok, prečo, ako.',
+  uk: 'Програмна безпека, операційні системи, функція, рядок, чому, як.',
+  ru: 'Программная безопасность, операционные системы, функция, строка, почему, как.',
+  en: 'Software security, operating systems, function, line, why, how.',
+  auto: 'Softvérová bezpečnosť, функція, prečo, ako, чому, як.'
+}
+
+/** Filters noisy OCR fragments and keeps clean technical identifiers for Whisper context priming. */
+export function cleanVocabularyTerms(vocab: string[], max = 8): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of vocab) {
+    const t = raw.trim()
+    if (!t) continue
+    const technical = /[._/\-0-9]|^[A-Z]{2,8}$|[a-z][A-Z]/.test(t)
+    const hasUpperOrNonAscii = /\p{Lu}|[^\x00-\x7f]/u.test(t)
+    if (!technical && ((!hasUpperOrNonAscii && t.length < 7) || t.length < 6)) continue
+    if (t.length < 2 || t.length > 32) continue
+    const key = t.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(t)
+    if (out.length >= max) break
+  }
+  return out
+}
+
+/** Builds a compact Whisper initial_prompt to anchor diacritics, script, and key identifiers. */
+export function buildWhisperPrompt(language: 'auto' | Lang, vocab: string[]): string {
+  const anchor = SCRIPT_ANCHORS[language] ?? SCRIPT_ANCHORS.auto
+  const terms = cleanVocabularyTerms(vocab)
+  if (!terms.length) return anchor
+  return `${anchor} ${terms.join(', ')}.`.slice(0, 220)
+}
+
+/** Strips any echoed initial_prompt text that whisper.cpp occasionally emits on short or noisy clips. */
+export function stripPromptEcho(text: string, prompt: string): string {
+  const clean = text.trim()
+  if (!clean || !prompt.trim()) return clean
+  const normText = clean.toLowerCase().replace(/\s+/g, ' ')
+  const anchorCandidate = prompt.split('.')[0]?.trim() ?? ''
+  for (const candidate of [prompt.trim(), anchorCandidate].filter((c) => c.length >= 12)) {
+    const normCand = candidate.toLowerCase().replace(/\s+/g, ' ')
+    if (normText === normCand || normText === normCand.replace(/\.$/, '')) return ''
+    if (normText.startsWith(normCand)) {
+      return clean.slice(candidate.length).replace(/^[\s,.:;–—-]+/, '').trim()
+    }
+  }
+  return clean
+}
+
 export function encodeWav(pcm: Int16Array, sampleRate = 16000): Buffer {
   const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)
   const h = Buffer.alloc(44)
@@ -140,6 +193,7 @@ export interface SidecarOptions {
   serverPath: string
   modelPath: string
   threads: number
+  beamSize?: number
   onExit?: (code: number | null) => void
   onLog?: (line: string) => void
 }
@@ -213,7 +267,8 @@ export class WhisperSidecar {
     this.base = `http://127.0.0.1:${port}${prefix}`
     this.exitCode = null
     this.tail = []
-    const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(port), '--request-path', prefix, '-t', String(this.opts.threads)]
+    const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(port), '--request-path', prefix, '-t', String(this.opts.threads), '-sns']
+    if (this.opts.beamSize && this.opts.beamSize > 1) args.push('-bs', String(this.opts.beamSize))
     let failed: unknown = null
     let proc: ChildProcess
     try {

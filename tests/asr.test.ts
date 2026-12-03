@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { setLang } from '../src/shared/i18n'
-import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags } from '../src/main/asr/whisper'
+import {
+  applyVocabulary,
+  buildWhisperPrompt,
+  cleanVocabularyTerms,
+  diagnoseWhisperFailure,
+  isHallucination,
+  stripPromptEcho,
+  stripTags
+} from '../src/main/asr/whisper'
 
 // The hints below are asserted in Russian, the language they were written in.
 setLang('ru')
@@ -73,5 +81,26 @@ describe('whisper-server crash diagnosis', () => {
   it('returns null for a clean/unknown exit', () => {
     expect(diagnoseWhisperFailure(0, ['server listening on 127.0.0.1'])).toBeNull()
     expect(diagnoseWhisperFailure(null, [])).toBeNull()
+  })
+})
+
+describe('Slovak/Ukrainian prompt priming & cleanup', () => {
+  it('filters Slovak hallucinations and cleans noisy OCR vocabulary fragments', () => {
+    expect(isHallucination('Ďakujem za pozornosť')).toBe(true)
+    expect(isHallucination('Titulky')).toBe(true)
+    expect(cleanVocabularyTerms(['ktor', 'vlastn', 'analyza.py', 'LSB', 'Softvérová bezpečnosť', 'ab'])).toEqual([
+      'analyza.py',
+      'LSB',
+      'Softvérová bezpečnosť'
+    ])
+  })
+
+  it('builds script-anchored prompts and strips echoed prompt prefixes', () => {
+    const prompt = buildWhisperPrompt('sk', ['analyza.py', 'najdi_sqlinjection'])
+    expect(prompt).toContain('Softvérová bezpečnosť')
+    expect(prompt).toContain('analyza.py')
+    expect(stripPromptEcho(prompt, prompt)).toBe('')
+    expect(stripPromptEcho(`${prompt} Prečo máme dve medzery?`, prompt)).toBe('Prečo máme dve medzery?')
+    expect(stripPromptEcho('Prečo máme dve medzery?', prompt)).toBe('Prečo máme dve medzery?')
   })
 })

@@ -11,7 +11,7 @@ import type {
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 const API_ROOT = 'https://api.telegram.org'
-const STREAM_EDIT_INTERVAL_MS = 1100
+const STREAM_EDIT_INTERVAL_MS = 2800
 const MAX_TG_IMAGE_BYTES = 8 * 1024 * 1024
 const MAX_TG_TEXT_CHARS = 8000
 const MAX_PENDING_REPLIES = 100
@@ -43,7 +43,7 @@ function isBtn(raw: string, key: string, cmd: string): boolean {
 }
 
 /** Split long Telegram messages cleanly without cutting mid-line or breaking Telegram's 4096-char ceiling. */
-export function chunkTelegramMessage(text: string, maxLen = 3200): string[] {
+export function chunkTelegramMessage(text: string, maxLen = 2800): string[] {
   const clean = text.trim()
   if (!clean) return []
   if (clean.length <= maxLen) return [clean]
@@ -429,7 +429,7 @@ export class TelegramBridge {
     body: Record<string, unknown>,
     plainFallback?: string
   ): Promise<TgResponse<T> | null> {
-    const maxAttempts = isTerminal ? 3 : 2
+    const maxAttempts = isTerminal ? 4 : 2
     let currentBody = body
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const res = await callTg<T>(this.d.fetch, token, method, currentBody)
@@ -448,7 +448,7 @@ export class TelegramBridge {
       const retryAfter = Number(res.parameters?.retry_after ?? 0)
       if (retryAfter > 0 && attempt + 1 < maxAttempts) {
         if (!isTerminal && slot.pending) return null
-        const waitMs = Math.min(15_000, Math.max(500, retryAfter * 1000))
+        const waitMs = Math.min(isTerminal ? 35_000 : 15_000, Math.max(500, retryAfter * 1000))
         await new Promise((r) => setTimeout(r, waitMs))
         if (!isTerminal && slot.pending) return null
         continue

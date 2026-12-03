@@ -43,8 +43,8 @@ export interface BuiltPrompt {
 const BUDGETS: Record<AnswerKind, { knowledge: number; transcript: number; earlier: number; maxTokens: number }> = {
   say: { knowledge: 2200, transcript: 1200, earlier: 300, maxTokens: 260 },
   points: { knowledge: 2800, transcript: 1600, earlier: 400, maxTokens: 420 },
-  deep: { knowledge: 4200, transcript: 2400, earlier: 600, maxTokens: 1300 },
-  screen: { knowledge: 2200, transcript: 800, earlier: 200, maxTokens: 1800 }
+  deep: { knowledge: 4200, transcript: 2400, earlier: 600, maxTokens: 2200 },
+  screen: { knowledge: 2200, transcript: 800, earlier: 200, maxTokens: 2200 }
 }
 
 const LANG_NAME: Record<Lang, string> = { ru: 'Russian', uk: 'Ukrainian', en: 'English', sk: 'Slovak' }

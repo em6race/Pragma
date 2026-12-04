@@ -1645,4 +1645,71 @@ describe('model fallback notice and transient 503 cooldown', () => {
     expect(mgr.snap.answers.say?.text).toBe('ok:google/gemma-4-26b-a4b-it:free')
     expect(emptyAdapter.calls[0].think).toBe('low')
   })
+
+  it('resumes a mid-stream 503 failure during codeWalk from the last completed line without losing completed lines', async () => {
+    const db = new Db(join(mkdtempSync(join(tmpdir(), 'km-mid-')), 'k.db'))
+    db.addDocument(
+      { id: 'doc1', profileId: 'sb', name: 'strazca.sh', kind: 'code' },
+      [
+        {
+          id: 'c1',
+          section: 'strazca.sh L1-4',
+          filePath: 'strazca.sh',
+          lineStart: 1,
+          lineEnd: 4,
+          text: [
+            '1: #!/bin/bash',
+            '2: set -uo pipefail',
+            '3: echo "ok"',
+            '4: exit 0'
+          ].join('\n')
+        }
+      ]
+    )
+    const settings = deepMerge(DEFAULT_SETTINGS, { consent: { cloud: true }, autoAnswer: true })
+    const gemCfg: ProviderConfig = { id: 'gem', label: 'Google Gemini', preset: 'gemini', protocol: 'gemini', baseUrl: 'http://127.0.0.1:1', hasKey: true, allowFallback: false, timeoutMs: 5000 }
+    let attempt = 0
+    const promptsSeen: string[] = []
+    const walkAdapter: ProviderAdapter = {
+      listModels: async () => [],
+      async *stream(req) {
+        promptsSeen.push(String(req.messages[1].content))
+        attempt++
+        if (attempt === 1) {
+          yield { type: 'text', text: '#### 1/1 — Start (strazca.sh, рядки 1–4)\n- [1] `#!/bin/bash` -> shell\n- [2] `set -uo` -> strict\n- [3] `echo` -> (обір' }
+          throw new ProviderError(appError('server', 'high demand'))
+        }
+        yield { type: 'text', text: '- [3] `echo "ok"` -> друкує ok\n- [4] `exit 0` -> успіх' }
+        yield { type: 'usage', inputTokens: 100, outputTokens: 20 }
+      }
+    }
+    const mgr = new SessionManager({
+      settings: () => settings,
+      db,
+      profile: () => ({ id: 'sb', name: 'SB', preset: 'os_lab', style: 'natural', notes: '' }),
+      resolve: () => ({ cfg: gemCfg, model: 'gemini-flash-lite-latest', adapter: walkAdapter, isLocal: false }),
+      fallback: () => null,
+      budget: new BudgetManager(settings.budget, {}, { now: Date.now, spentTodayBefore: () => 0 }),
+      newId: (() => {
+        let i = 0
+        return () => `m${++i}`
+      })(),
+      now: Date.now,
+      emit: () => {},
+      log: () => {}
+    })
+    mgr.reloadKnowledge()
+    mgr.start({ mode: 'practice' })
+    mgr.askTyped('розбери ввесь код по блоках')
+    await until(() => mgr.snap.answers.say?.status === 'done', 5000)
+
+    const out = mgr.snap.answers.say?.text ?? ''
+    expect(out).toContain('[1]')
+    expect(out).toContain('[2]')
+    expect(out).not.toContain('(обір')
+    expect(out).toContain('[3] `echo "ok"`')
+    expect(out).toContain('[4] `exit 0`')
+    expect(promptsSeen[1]).toContain('L3-4')
+    expect(promptsSeen[1]).toContain('3: echo "ok"')
+  })
 })

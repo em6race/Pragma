@@ -897,10 +897,53 @@ export class SessionManager {
       }
     }
     let switches = 0
+    let midRetries = 0
     let prefixText = ''
     let totalFirstTokenMs: number | null = null
     let totalLatencyMs = 0
     let totalCostUsd: number | null = null
+
+    const extractWalkResume = (raw: string, sliceStart: number): { cleanPrefix: string; nextLine: number } => {
+      const matches = [...raw.matchAll(/^[ \t]*[-*•]?\s*\[(\d+)\](?:\s|$)/gm)]
+      if (matches.length >= 2) {
+        const prevComplete = Number(matches[matches.length - 2][1])
+        const lastIdx = matches[matches.length - 1].index ?? 0
+        return {
+          cleanPrefix: raw.slice(0, lastIdx).trimEnd(),
+          nextLine: Number.isFinite(prevComplete) ? Math.max(sliceStart, prevComplete + 1) : sliceStart
+        }
+      }
+      return { cleanPrefix: '', nextLine: sliceStart }
+    }
+
+    const prepareWalkFromLine = (fromLine: number, preservePrefix: string, isBoundaryContinuation: boolean): boolean => {
+      if (!codeWalk || !this.index) return false
+      const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, fromLine, 28, this.snap.walkProgress?.docId)
+      if (!nextSlice || nextSlice.startLine > (codeWalk.stopLine ?? codeWalk.totalLines)) return false
+      const sep = preservePrefix.trimEnd() ? (isBoundaryContinuation && nextSlice.startsBlock ? '\n\n---\n\n' : '\n') : ''
+      prefixText = preservePrefix.trimEnd() + sep
+      publish({ ...base, provider: target.cfg.id, model: target.model, text: prefixText, firstTokenMs: totalFirstTokenMs })
+      const stopLine = codeWalk.stopLine ?? nextSlice.stopLine
+      const startsMidBlock = isBoundaryContinuation ? nextSlice.startsBlock : nextSlice.startLine === codeWalk.blockStartLine
+      codeWalk = {
+        docName: nextSlice.docName,
+        startLine: nextSlice.startLine,
+        endLine: nextSlice.endLine,
+        totalLines: nextSlice.totalLines,
+        stopLine,
+        blockTitle: nextSlice.blockTitle,
+        blockIndex: nextSlice.blockIndex,
+        totalBlocks: nextSlice.totalBlocks,
+        blockStartLine: nextSlice.blockStartLine,
+        blockEndLine: nextSlice.blockEndLine,
+        startsBlock: startsMidBlock
+      }
+      this.snap.walkProgress = { docId: nextSlice.docId, ...codeWalk }
+      this.d.emit()
+      prompt = buildSlicePrompt([nextSlice.chunk], codeWalk, false)
+      return true
+    }
+
     while (true) {
       tried.add(`${target.cfg.id}/${target.model}`)
       const gate = this.d.budget.canStart(target.isLocal)
@@ -993,39 +1036,18 @@ export class SessionManager {
           return
         }
 
-        // Auto-continue next 40-line slice up to stopLine (full function or EOF): keep same list mid-function, divider only on new function.
+        // Auto-continue next 28-line slice up to stopLine (full function or EOF): keep same list mid-function, divider only on new function.
         if (
           kind === 'say' &&
           codeWalk &&
           codeWalk.endLine < (codeWalk.stopLine ?? codeWalk.totalLines) &&
-          this.index &&
           !ctrl.signal.aborted &&
-          this.board.isActive(q.questionId, q.revision)
+          this.board.isActive(q.questionId, q.revision) &&
+          prepareWalkFromLine(codeWalk.endLine + 1, combined, true)
         ) {
-          const nextSlice = extractCodeSlice(this.index, this.allChunks, q.text, contextHint, codeWalk.endLine + 1, 28, this.snap.walkProgress?.docId)
-          if (nextSlice && nextSlice.startLine <= (codeWalk.stopLine ?? codeWalk.totalLines)) {
-            prefixText = combined.trimEnd() + (nextSlice.startsBlock ? '\n\n---\n\n' : '\n')
-            publish({ ...ev, text: prefixText, status: 'streaming' })
-            const stopLine = codeWalk.stopLine ?? nextSlice.stopLine
-            codeWalk = {
-              docName: nextSlice.docName,
-              startLine: nextSlice.startLine,
-              endLine: nextSlice.endLine,
-              totalLines: nextSlice.totalLines,
-              stopLine,
-              blockTitle: nextSlice.blockTitle,
-              blockIndex: nextSlice.blockIndex,
-              totalBlocks: nextSlice.totalBlocks,
-              blockStartLine: nextSlice.blockStartLine,
-              blockEndLine: nextSlice.blockEndLine,
-              startsBlock: nextSlice.startsBlock
-            }
-            this.snap.walkProgress = { docId: nextSlice.docId, ...codeWalk }
-            this.d.emit()
-            prompt = buildSlicePrompt([nextSlice.chunk], codeWalk, false)
-            switches = 0
-            continue
-          }
+          switches = 0
+          midRetries = 0
+          continue
         }
 
         this.finish(ev, publish)
@@ -1056,12 +1078,26 @@ export class SessionManager {
           this.finish({ ...ev, text, status: this.board.isActive(q.questionId, q.revision) ? 'cancelled' : 'stale', error: err }, publish)
           return
         }
+        const retryableCode = ['timeout', 'server', 'rate_limit', 'quota', 'network', 'not_found'].includes(err.code)
+        const canResumeMid = Boolean(kind === 'say' && codeWalk && retryableCode)
         const preferSameProvider = err.code !== 'network'
         const candidate =
-          switches < 5 && !rawText && ['timeout', 'server', 'rate_limit', 'quota', 'network', 'not_found'].includes(err.code)
+          switches < 5 && retryableCode && (canResumeMid || !rawText || rawText.trim().length < 40)
             ? this.d.fallback(role, target.cfg.id, tried, preferSameProvider)
             : null
-        if (['quota', 'rate_limit', 'timeout', 'server', 'network', 'not_found'].includes(err.code)) {
+        const now = this.d.settings()
+        const fb = candidate && (candidate.isLocal || (now.consent.cloud && !now.offline)) ? candidate : null
+
+        const prepareMidResume = () => {
+          if (!canResumeMid || !codeWalk) return
+          const { cleanPrefix, nextLine } = extractWalkResume(rawText, codeWalk.startLine)
+          const merged = [prefixText.trimEnd(), cleanPrefix].filter(Boolean).join('\n')
+          if (nextLine > codeWalk.startLine) midRetries = 0
+          prepareWalkFromLine(nextLine, merged, false)
+        }
+
+        const markCooledDown = () => {
+          if (!retryableCode) return
           const ttl =
             err.code === 'not_found'
               ? 3_600_000
@@ -1076,18 +1112,33 @@ export class SessionManager {
                       : 60_000
           this.cooledDown.set(`${target.cfg.id}/${target.model}`, this.d.now() + ttl)
         }
-        // I apply the cloud consent gate to the fallback too: a local failure must not leak CV and transcript to the cloud.
-        const now = this.d.settings()
-        const fb = candidate && (candidate.isLocal || (now.consent.cloud && !now.offline)) ? candidate : null
-        this.d.outcome?.(target.cfg.id, target.model, false)
-        this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
+
         if (fb) {
+          markCooledDown()
+          prepareMidResume()
+          this.d.outcome?.(target.cfg.id, target.model, false)
+          this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
           this.notifySwitch(target, fb, err.message)
           target = fb
           switches++
           continue
         }
-        this.finish({ ...ev, text, status: 'error', error: err }, publish)
+
+        // No fallback model available: on transient mid-stream drop during a multi-slice code walk, retry cleanly from the last completed line.
+        if (canResumeMid && ['server', 'timeout', 'rate_limit', 'network'].includes(err.code) && midRetries < 2) {
+          prepareMidResume()
+          midRetries++
+          const waitMs = err.code === 'rate_limit' ? Math.min(4000, Math.max(800, err.retryAfterMs ?? 1800)) : 900
+          await new Promise((r) => setTimeout(r, waitMs))
+          if (ctrl.signal.aborted || !this.board.isActive(q.questionId, q.revision)) return
+          this.d.log('answer_mid_retry', { provider: target.cfg.id, model: target.model, attempt: midRetries, fromLine: codeWalk?.startLine })
+          continue
+        }
+
+        markCooledDown()
+        this.d.outcome?.(target.cfg.id, target.model, false)
+        this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
+        this.finish({ ...ev, text: canResumeMid && prefixText ? prefixText.trimEnd() : text, status: 'error', error: err }, publish)
         this.d.logQa?.({
           at: new Date(this.d.now()).toISOString(),
           sessionId: q.sessionId,

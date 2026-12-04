@@ -234,7 +234,7 @@ export function buildPrompt(p: PromptInput): BuiltPrompt {
                   ? `#### ${p.codeWalk.blockIndex ?? 1}/${p.codeWalk.totalBlocks ?? 1} — ${p.codeWalk.blockTitle ?? 'Block'} (${p.codeWalk.docName}, рядки ${p.codeWalk.blockStartLine ?? p.codeWalk.startLine}–${p.codeWalk.blockEndLine ?? p.codeWalk.endLine})`
                   : '#### <Block/Function name> (<file>, рядки <start>–<end>)',
                 '- **🇺🇦 Суть:** 1–2 sentences in Ukrainian summarizing what this function/block does.',
-                ...(lang === 'uk' ? [] : [`- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor.`]),
+                ...(lang === 'uk' ? [] : [`- **🇸🇰 Як сказати:** 1–2 confident first-person spoken sentences in ${LANG_NAME[lang]} for the mentor. (Keep exact heading "Як сказати" — never write "Як сказать", and write proper Slovak "táto funkcia", never "funkcija").`]),
                 '- **🔍 Кожен рядок:**',
                 lang === 'uk'
                   ? `One bullet per EVERY line present in <project_code> from [${p.codeWalk?.startLine ?? '<start>'}] through [${p.codeWalk?.endLine ?? '<end>'}] inclusive (silently skip blank lines omitted from <project_code> without writing "not visible", and NEVER collapse multiple lines into a range like [31-43]). Write ONE concise Ukrainian explanation per line — do NOT repeat the explanation in parentheses:`

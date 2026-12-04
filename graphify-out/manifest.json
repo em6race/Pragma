@@ -1,9 +1,9 @@
 {
   "README.md": {
-    "mtime": 1796342970.7587256,
-    "seen": 1796343005.6854513,
-    "ast_hash": "0c15a81f936faf58a70a438478b09ddb",
-    "semantic_hash": "0c15a81f936faf58a70a438478b09ddb"
+    "mtime": 1796343881.4721866,
+    "seen": 1796343915.5096896,
+    "ast_hash": "4c408d3e9578cfd657316f5dc56afdc0",
+    "semantic_hash": "4c408d3e9578cfd657316f5dc56afdc0"
   },
   ".github/workflows/release.yml": {
     "mtime": 1796313216.0595863,
@@ -30,10 +30,10 @@
     "semantic_hash": "09432a0277c20b8fa96feee5d5d5e773"
   },
   "package.json": {
-    "mtime": 1796342966.8379147,
-    "seen": 1796343005.6854513,
-    "ast_hash": "6ec0799481653ca6546df36fcf3e43eb",
-    "semantic_hash": "6ec0799481653ca6546df36fcf3e43eb"
+    "mtime": 1796343876.2558155,
+    "seen": 1796343915.5096896,
+    "ast_hash": "378958b842d2623aae372f8548adce6f",
+    "semantic_hash": "378958b842d2623aae372f8548adce6f"
   },
   "resources/loopback.cs": {
     "mtime": 1796153740.845448,
@@ -156,10 +156,10 @@
     "semantic_hash": "b675add01f25d685a288bb5461d36690"
   },
   "src/main/context/prompt.ts": {
-    "mtime": 1796342702.7539492,
-    "seen": 1796343005.6854513,
-    "ast_hash": "010254c8a34e7d166abaf840a699ac55",
-    "semantic_hash": "010254c8a34e7d166abaf840a699ac55"
+    "mtime": 1796343757.036708,
+    "seen": 1796343915.5096896,
+    "ast_hash": "2e07a028e3b5f6fd30d6abafc58e7ca1",
+    "semantic_hash": "2e07a028e3b5f6fd30d6abafc58e7ca1"
   },
   "src/main/context/retrieval.ts": {
     "mtime": 1796342774.6002803,
@@ -300,10 +300,10 @@
     "semantic_hash": "727393e3c7267cd4cde25b6af4331fda"
   },
   "src/main/session/manager.ts": {
-    "mtime": 1796342787.1566079,
-    "seen": 1796343005.6854513,
-    "ast_hash": "90435cecfc4bb2ebf1eb9ebbd6c6021e",
-    "semantic_hash": "90435cecfc4bb2ebf1eb9ebbd6c6021e"
+    "mtime": 1796343823.3668833,
+    "seen": 1796343915.5096896,
+    "ast_hash": "5040b95297dfea63ba360583d9ab735b",
+    "semantic_hash": "5040b95297dfea63ba360583d9ab735b"
   },
   "src/main/session/settle.ts": {
     "mtime": 1796153740.911735,
@@ -702,10 +702,10 @@
     "semantic_hash": "30b8341a359913ef613a4a8daf6103b0"
   },
   "tests/manager.test.ts": {
-    "mtime": 1796342865.4760878,
-    "seen": 1796343005.6854513,
-    "ast_hash": "49ec814df129e8cbbcd220168ac11fcc",
-    "semantic_hash": "49ec814df129e8cbbcd220168ac11fcc"
+    "mtime": 1796343874.1346326,
+    "seen": 1796343915.5096896,
+    "ast_hash": "849bb2647ae1d29cdc81649e711773da",
+    "semantic_hash": "849bb2647ae1d29cdc81649e711773da"
   },
   "tests/md.test.ts": {
     "mtime": 1796211861.4872746,
@@ -976,5 +976,11 @@
     "seen": 1796343005.6854513,
     "ast_hash": "54868bf26b0d395abd67b57f990a4584",
     "semantic_hash": "54868bf26b0d395abd67b57f990a4584"
+  },
+  "docs/release-notes/v3.3.12.md": {
+    "mtime": 1796343884.0717096,
+    "seen": 1796343915.5096896,
+    "ast_hash": "ad251630bffc420aa989e42a6e2e07c4",
+    "semantic_hash": "ad251630bffc420aa989e42a6e2e07c4"
   }
 }

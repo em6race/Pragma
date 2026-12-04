@@ -11,7 +11,9 @@ import type {
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 const API_ROOT = 'https://api.telegram.org'
-const STREAM_EDIT_INTERVAL_MS = 900
+const BASE_STREAM_EDIT_INTERVAL_MS = 1300
+const BACKOFF_STREAM_EDIT_INTERVAL_MS = 2600
+const BACKOFF_TTL_MS = 120_000
 const MAX_TG_IMAGE_BYTES = 8 * 1024 * 1024
 const MAX_TG_TEXT_CHARS = 8000
 const MAX_PENDING_REPLIES = 100
@@ -86,6 +88,7 @@ interface TgMessage {
 
 interface TgResponse<T> {
   ok: boolean
+  error_code?: number
   result?: T
   description?: string
   parameters?: { retry_after?: number }
@@ -269,8 +272,13 @@ export class TelegramBridge {
   private slots = new Map<string, StreamSlot>()
   private pendingReplyByQuestion = new Map<string, number>()
   private incomingReplyId: number | undefined
+  private rateLimitUntil = 0
 
   constructor(private d: TelegramDeps) {}
+
+  private streamIntervalMs(): number {
+    return Date.now() < this.rateLimitUntil ? BACKOFF_STREAM_EDIT_INTERVAL_MS : BASE_STREAM_EDIT_INTERVAL_MS
+  }
 
   private activeConfig(): { token: string; chatId: string; settings: Settings } | null {
     const s = this.d.getSettings()
@@ -414,9 +422,10 @@ export class TelegramBridge {
 
     const now = Date.now()
     const elapsed = now - slot.lastSentAt
-    if (!flushUrgent && (slot.flushing || elapsed < STREAM_EDIT_INTERVAL_MS)) {
+    const editIntervalMs = this.streamIntervalMs()
+    if (!flushUrgent && (slot.flushing || elapsed < editIntervalMs)) {
       if (!slot.flushing && !slot.timer) {
-        const waitMs = Math.max(40, STREAM_EDIT_INTERVAL_MS - elapsed)
+        const waitMs = Math.max(40, editIntervalMs - elapsed)
         slot.timer = setTimeout(() => {
           slot.timer = null
           enqueue(false)
@@ -495,6 +504,9 @@ export class TelegramBridge {
         if (method === 'editMessageText' && /message is not modified/i.test(retryPlain.description ?? '')) return { ok: true }
       }
       const retryAfter = Number(res.parameters?.retry_after ?? 0)
+      if (retryAfter > 0 || res.error_code === 429) {
+        this.rateLimitUntil = Date.now() + BACKOFF_TTL_MS
+      }
       if (retryAfter > 0 && attempt + 1 < maxAttempts) {
         if (!isTerminal && slot.pending) return null
         const waitMs = Math.min(isTerminal ? 35_000 : 15_000, Math.max(500, retryAfter * 1000))

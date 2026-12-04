@@ -10,17 +10,21 @@ const THOUGHTS_RESERVE = 2048
 type Thinking = { thinkingLevel: 'minimal' | 'low' } | { thinkingBudget: number }
 
 /** How little a model can be asked to think, least first; null when its name says it does not think at all. */
-export function thinkingOptions(model: string, maxTokens: number): Thinking[] | null {
+export function thinkingOptions(model: string, maxTokens: number, think?: 'minimal' | 'low'): Thinking[] | null {
   const [, major, minor] = /gemini-(\d+)(?:\.(\d+))?/i.exec(model) ?? []
   const quick = maxTokens <= 400
-  if (major === '2' && minor === '5') return [{ thinkingBudget: !quick ? 1024 : /flash/i.test(model) ? 0 : 128 }]
+  if (major === '2' && minor === '5') {
+    if (think === 'low') return [{ thinkingBudget: 512 }]
+    return [{ thinkingBudget: !quick ? 1024 : /flash/i.test(model) ? 0 : 128 }]
+  }
   const isLatestAlias = /^gemini-.*-latest$/i.test(model)
   if (major ? Number(major) < 3 : !isLatestAlias) return null
-  const minimal = /flash/i.test(model) && (quick || /lite/i.test(model))
+  const minimal = think !== 'low' && /flash/i.test(model) && (quick || /lite/i.test(model))
+  const fallbackBudget = think === 'low' ? 512 : quick ? 0 : 1024
   return [
     ...(minimal ? [{ thinkingLevel: 'minimal' as const }] : []),
     { thinkingLevel: 'low' },
-    ...(isLatestAlias ? [{ thinkingBudget: quick ? 0 : 1024 }] : [])
+    ...(isLatestAlias ? [{ thinkingBudget: fallbackBudget }] : [])
   ]
 }
 
@@ -57,7 +61,7 @@ export class GeminiAdapter implements ProviderAdapter {
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [...(m.images ?? []).map((img) => ({ inline_data: { mime_type: img.mime, data: img.base64 } })), { text: m.content }]
       }))
-    const options = thinkingOptions(req.model, req.maxTokens)
+    const options = thinkingOptions(req.model, req.maxTokens, req.think)
     const reserve = options || this.thinks.has(req.model) ? THOUGHTS_RESERVE : 0
     const url = joinUrl(this.deps.cfg.baseUrl, `models/${encodeURIComponent(req.model)}:streamGenerateContent?alt=sse`)
     const send = (thinking: Thinking | undefined) => {

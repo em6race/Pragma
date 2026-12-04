@@ -650,7 +650,7 @@ export class SessionManager {
     }
   }
 
-  /** Say-it first; I start points once say has its first token, so the long answer never delays the short one. */
+  /** Say-it first; I start points once say has its first token and reuse exact retrieved knowledge so both stay consistent. */
   private generate(
     q: QuestionEvent,
     kinds: AnswerKind[],
@@ -662,8 +662,8 @@ export class SessionManager {
     // What is left of the previous answer must not take a slot from the new one.
     this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
-    void this.request(q, first, screen, (resolved) => {
-      for (const k of rest) void this.request(q, k, resolved)
+    void this.request(q, first, screen, (resolved, sharedKnowledge) => {
+      for (const k of rest) void this.request(q, k, resolved, undefined, sharedKnowledge)
     })
   }
 
@@ -672,11 +672,31 @@ export class SessionManager {
     return !this.board.answers[kind]?.text && [...this.inflight.values()].some((f) => f.kind === kind && now >= f.stuckAt)
   }
 
+  private notifySwitch(from: ResolvedTarget, to: ResolvedTarget, message: string): void {
+    this.notice(
+      to.cfg.id === from.cfg.id
+        ? t('{label}: {message}. Переключено на модель {model2} (вместо {model}).', {
+            label: from.cfg.label,
+            message,
+            model2: to.model,
+            model: from.model
+          })
+        : t('{label} ({model}): {message}. Переключено на {label2} ({model2}) — вы разрешили его как запасной.', {
+            label: from.cfg.label,
+            model: from.model,
+            message,
+            label2: to.cfg.label,
+            model2: to.model
+          })
+    )
+  }
+
   private async request(
     q: QuestionEvent,
     kind: AnswerKind,
     screen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string },
-    onFirstToken?: (resolvedScreen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string }) => void
+    onFirstToken?: (resolvedScreen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string }, sharedKnowledge?: Chunk[]) => void,
+    sharedKnowledge?: Chunk[]
   ): Promise<void> {
     const role: ModelRole = kind === 'deep' ? 'deep_answer' : kind === 'screen' && screen?.image ? 'vision' : 'quick_answer'
     const initial = this.d.resolve(role) ?? (role === 'deep_answer' ? this.d.resolve('quick_answer') : null)
@@ -809,6 +829,12 @@ export class SessionManager {
         knowledge = retrieveKnowledge(this.index, this.allChunks, q.text, 14, wholeReq, contextHint)
         if (kind === 'say') this.snap.walkProgress = null
       }
+    } else if (sharedKnowledge?.length && !fnReq && !wholeReq) {
+      knowledge = sharedKnowledge
+      if (kind === 'say' && this.snap.walkProgress) {
+        this.snap.walkProgress = null
+        this.d.emit()
+      }
     } else {
       knowledge = this.index ? retrieveKnowledge(this.index, this.allChunks, q.text, 14, false, contextHint) : []
       if (kind === 'say' && this.snap.walkProgress) {
@@ -818,6 +844,12 @@ export class SessionManager {
     }
     const projectSymbols = this.allChunks.length ? extractProjectSymbols(this.allChunks) : []
     const wholeCode = Boolean(codeWalk || wholeReq)
+    const hasCodeKnowledge = knowledge.some((c) => c.kind === 'code')
+    const defenseThink =
+      kind === 'say' &&
+      (hasCodeKnowledge || ['defense_code', 'defense_theory', 'mentorship', 'os_lab', 'security_lab', 'coding'].includes(profile.preset))
+        ? ('low' as const)
+        : undefined
     const buildSlicePrompt = (sliceKnowledge: Chunk[], walkMeta: typeof codeWalk, withScreen: boolean) =>
       buildPrompt({
         question: q.text,
@@ -911,13 +943,13 @@ export class SessionManager {
       try {
         const res = await runStream(
           target.adapter,
-          { model: target.model, messages: prompt.messages, maxTokens: prompt.maxTokens, temperature: prompt.temperature },
+          { model: target.model, messages: prompt.messages, maxTokens: prompt.maxTokens, temperature: prompt.temperature, ...(defenseThink ? { think: defenseThink } : {}) },
           ctrl.signal,
           {
             onFirstToken: (ms) => {
               if (totalFirstTokenMs == null) totalFirstTokenMs = ms
               ev = { ...ev, firstTokenMs: totalFirstTokenMs }
-              onFirstToken?.(resolvedScreen)
+              onFirstToken?.(resolvedScreen, knowledge)
               onFirstToken = undefined
             },
             onText: (delta) => {
@@ -944,9 +976,19 @@ export class SessionManager {
             return
           }
           // It has been paid for, but a silent «done» with nothing to read looks like a hang.
-          const error = { ...appError('unknown', t('лимит мог уйти на размышления — повторите или выберите другую модель')), message: t('Модель вернула пустой ответ') }
+          const emptyErr = { ...appError('unknown', t('лимит мог уйти на размышления — повторите или выберите другую модель')), message: t('Модель вернула пустой ответ') }
           this.d.log('answer_empty', { provider: target.cfg.id, model: target.model, kind, usage: res.usage })
-          this.finish({ ...ev, status: 'error', error }, publish)
+          const now = this.d.settings()
+          const emptyCandidate = switches < 5 ? this.d.fallback(role, target.cfg.id, tried, true) : null
+          const fb = emptyCandidate && (emptyCandidate.isLocal || (now.consent.cloud && !now.offline)) ? emptyCandidate : null
+          if (fb) {
+            this.cooledDown.set(`${target.cfg.id}/${target.model}`, this.d.now() + 90_000)
+            this.notifySwitch(target, fb, emptyErr.message)
+            target = fb
+            switches++
+            continue
+          }
+          this.finish({ ...ev, status: 'error', error: emptyErr }, publish)
           onFirstToken?.()
           return
         }
@@ -1040,22 +1082,7 @@ export class SessionManager {
         this.d.outcome?.(target.cfg.id, target.model, false)
         this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
         if (fb) {
-          this.notice(
-            fb.cfg.id === target.cfg.id
-              ? t('{label}: {message}. Переключено на модель {model2} (вместо {model}).', {
-                  label: target.cfg.label,
-                  message: err.message,
-                  model2: fb.model,
-                  model: target.model
-                })
-              : t('{label} ({model}): {message}. Переключено на {label2} ({model2}) — вы разрешили его как запасной.', {
-                  label: target.cfg.label,
-                  model: target.model,
-                  message: err.message,
-                  label2: fb.cfg.label,
-                  model2: fb.model
-                })
-          )
+          this.notifySwitch(target, fb, err.message)
           target = fb
           switches++
           continue

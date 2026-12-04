@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createAdapter } from '../src/main/providers/factory'
+import { OpenAiAdapter } from '../src/main/providers/openai'
 import { runStream, ThinkFilter } from '../src/main/providers/runner'
 import { NetGuard } from '../src/main/net/guard'
 import { fromHttp, ProviderError } from '../src/main/providers/errors'
@@ -348,10 +349,10 @@ describe('ProviderRegistry.fallback priority', () => {
         ...DEFAULT_SETTINGS,
         roles: {
           quick_answer: { providerId: 'gem', model: 'gemini-flash-lite-latest' },
-          deep_answer: { providerId: 'gem', model: 'gemini-3.5-flash-lite' },
+          deep_answer: { providerId: 'gem', model: 'gemini-flash-latest' },
           vision: { providerId: 'gem', model: 'gemini-flash-lite-latest' },
           classifier: { providerId: 'gem', model: 'gemini-flash-lite-latest' },
-          post_session_summary: { providerId: 'gem', model: 'gemini-3.5-flash-lite' }
+          post_session_summary: { providerId: 'gem', model: 'gemini-flash-latest' }
         }
       }),
       patch: () => DEFAULT_SETTINGS
@@ -363,10 +364,10 @@ describe('ProviderRegistry.fallback priority', () => {
     // 1. Model-level error (preferSameProvider = true) stays on Google Gemini first
     const fb1 = reg.fallback('quick_answer', 'gem', fakeStore.get(), tried, true)
     expect(fb1?.cfg.id).toBe('gem')
-    expect(fb1?.model).toBe('gemini-3.5-flash-lite')
+    expect(fb1?.model).toBe('gemini-flash-latest')
 
     // 2. Once all Gemini fast models are cooled down, moves to OpenRouter
-    tried.add('gem/gemini-3.5-flash-lite')
+    tried.add('gem/gemini-flash-latest')
     tried.add('gem/gemini-2.0-flash')
     const fb2 = reg.fallback('quick_answer', 'gem', fakeStore.get(), tried, true)
     expect(fb2?.cfg.id).toBe('or')
@@ -375,5 +376,41 @@ describe('ProviderRegistry.fallback priority', () => {
     // 3. Provider-wide outage (preferSameProvider = false) goes directly to OpenRouter
     const fbNetwork = reg.fallback('quick_answer', 'gem', fakeStore.get(), new Set(['gem/gemini-flash-lite-latest']), false)
     expect(fbNetwork?.cfg.id).toBe('or')
+  })
+
+  it('OpenAiAdapter sends reasoning minimal+exclude on OpenRouter short requests and drops it automatically if unsupported', async () => {
+    const bodies: Record<string, unknown>[] = []
+    let first = true
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      const b = JSON.parse(String(init?.body)) as Record<string, unknown>
+      bodies.push(b)
+      if (first) {
+        first = false
+        return new Response(JSON.stringify({ error: { message: 'Unknown parameter: reasoning' } }), { status: 400 })
+      }
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'OK' } }] })}\n\n`))
+          c.enqueue(new TextEncoder().encode('data: [DONE]\n\n'))
+          c.close()
+        }
+      })
+      return new Response(stream, { status: 200 })
+    }
+    const cfg: ProviderConfig = {
+      id: 'or',
+      label: 'OpenRouter',
+      preset: 'openrouter',
+      protocol: 'openai',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      hasKey: true,
+      allowFallback: true,
+      timeoutMs: 5000
+    }
+    const adapter = new OpenAiAdapter({ cfg, apiKey: 'k', fetch: fetch as never })
+    const res = await runStream(adapter, { model: 'openrouter/free', messages: [{ role: 'user', content: 'hi' }], maxTokens: 300, temperature: 0 }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 5000, retries: 0 })
+    expect(res.text).toBe('OK')
+    expect(bodies[0].reasoning).toEqual({ effort: 'minimal', exclude: true })
+    expect(bodies[1].reasoning).toBeUndefined()
   })
 })

@@ -278,11 +278,28 @@ export class Db {
     })
   }
 
+  private docDigest(chunks: { text: string }[]): string {
+    return chunks.map((c) => c.text.trim()).join('\n')
+  }
+
   addDocument(
     doc: { id: string; profileId: string; name: string; kind: KnowledgeDoc['kind'] },
     chunks: { id: string; section: string; text: string; filePath?: string; lineStart?: number; lineEnd?: number }[]
   ): void {
+    const newSig = this.docDigest(chunks)
     this.tx(() => {
+      // Deduplicate re-imported or differently-pathed identical documents within the same profile.
+      const existing = this.sql.prepare('SELECT id, name FROM knowledge_documents WHERE profile_id=?').all(doc.profileId) as Row[]
+      for (const prev of existing) {
+        const prevId = String(prev.id)
+        if (String(prev.name) === doc.name) {
+          this.deleteDocInner(prevId)
+          continue
+        }
+        const prevRows = this.sql.prepare('SELECT text FROM knowledge_chunks WHERE document_id=? ORDER BY ord').all(prevId) as Row[]
+        const prevSig = prevRows.map((r) => String(r.text).trim()).join('\n')
+        if (newSig && prevSig === newSig) this.deleteDocInner(prevId)
+      }
       this.sql
         .prepare('INSERT INTO knowledge_documents(id, profile_id, name, kind, created_at) VALUES (?,?,?,?,?)')
         .run(doc.id, doc.profileId, doc.name, doc.kind, Date.now())
@@ -306,7 +323,11 @@ export class Db {
         "INSERT INTO knowledge_chunks(id, document_id, ord, section, text, file_path, line_start, line_end, trust) VALUES (?,?,?,?,?,?,?,?,'user_provided')"
       )
       const now = Date.now()
+      const seenSigs = new Set<string>()
       for (const d of docs) {
+        const sig = this.docDigest(d.chunks)
+        if (sig && seenSigs.has(sig)) continue
+        if (sig) seenSigs.add(sig)
         insDoc.run(d.id, profileId, d.name, kind, now)
         d.chunks.forEach((c, i) => insCh.run(c.id, d.id, i, c.section, c.text, c.filePath ?? '', c.lineStart ?? 0, c.lineEnd ?? 0))
       }

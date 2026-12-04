@@ -850,7 +850,7 @@ describe('Security & ScreenAwareDefense hardening', () => {
       expect(rpmErr.appError.code).toBe('rate_limit')
       expect(rpmErr.appError.retryAfterMs).toBe(24200)
       expect(pickBestModel('gemini', 'quick_answer', [])).toBe('gemini-flash-lite-latest')
-      expect(pickBestModel('gemini', 'deep_answer', [])).toBe('gemini-3.5-flash-lite')
+      expect(pickBestModel('gemini', 'deep_answer', [])).toBe('gemini-flash-latest')
     } finally {
       try {
         rmSync(dir, { recursive: true, force: true })
@@ -1151,7 +1151,68 @@ describe('Security & ScreenAwareDefense hardening', () => {
     expect(body).toContain('def je_zmeneny(path: str) [analyza.py:185]')
     expect(sys).toContain('Verification & zero-guessing rule')
     expect(sys).toContain('Multi-part question checklist')
+    expect(sys).toContain('Regex & boolean trace rule')
+    expect(sys).toContain('Strict script guard')
     expect(sys).toMatch(/strict(?:ly)? in (?:pure|standard) Ukrainian/i)
     expect(sys).toContain('Code authority vs. screen')
+
+    // Sample ukazka/* logs are automatically retained beside active code files
+    const withSamples: Chunk[] = [
+      ...pyChunks,
+      { id: 'log1', documentId: 'authlog', docName: 'ukazka/auth.log', kind: 'code', section: 'ukazka/auth.log L1-5', filePath: 'ukazka/auth.log', lineStart: 1, lineEnd: 5, text: '1: Nov  9 10:01:02 host sshd[1]: Failed password' }
+    ]
+    const sampleHits = retrieveKnowledge(new Bm25Index(withSamples), withSamples, 'Kolko medzier je v datume?', 10)
+    expect(sampleHits.some((c) => c.docName === 'ukazka/auth.log')).toBe(true)
+  })
+
+  it('splits scanned code at function boundaries without cutting functions in half and deduplicates identical files across DB and folders', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pragma-chunk-'))
+    try {
+      const linesA = [
+        '# utils',
+        'def helper_top():',
+        '    return 1',
+        '',
+        ...Array.from({ length: 48 }, (_, i) => `def pad_${i}(): return ${i}`),
+        'def zostav_incidenty(events):',
+        ...Array.from({ length: 18 }, (_, i) => `    x_${i} = ${i}`),
+        '    return sorted(events)',
+        'def je_zmeneny(path):',
+        '    return True',
+        'def vypocitaj_hmac(secret):',
+        '    return b"abc"'
+      ].join('\n')
+      mkdirSync(join(dir, 'nested'), { recursive: true })
+      writeFileSync(join(dir, 'analyza.py'), linesA, 'utf8')
+      // Exact duplicate file in nested/ directory should be deduplicated by SHA-256
+      writeFileSync(join(dir, 'nested', 'analyza.py'), linesA, 'utf8')
+
+      const scan = scanProjectDir(dir)
+      expect(scan.docs).toHaveLength(1)
+      expect(scan.docs[0].name).toBe('analyza.py')
+      // zostav_incidenty stays intact inside a single chunk, and trailing small functions are named in section
+      const zostavChunk = scan.docs[0].chunks.find((c) => c.text.includes('def zostav_incidenty'))
+      expect(zostavChunk?.text).toContain('return sorted(events)')
+      const hmacChunk = scan.docs[0].chunks.find((c) => c.text.includes('def je_zmeneny'))
+      expect(hmacChunk?.section).toContain('je_zmeneny')
+      expect(hmacChunk?.section).toContain('vypocitaj_hmac')
+
+      const db = new Db(join(dir, 't.db'))
+      db.addDocument(
+        { id: 'd1', profileId: 'default', name: 'analyza.py', kind: 'code' },
+        scan.docs[0].chunks.map((c, i) => ({ id: `c1-${i}`, ...c }))
+      )
+      db.addDocument(
+        { id: 'd2', profileId: 'default', name: 'zadanie2/analyza.py', kind: 'code' },
+        scan.docs[0].chunks.map((c, i) => ({ id: `c2-${i}`, ...c }))
+      )
+      expect(db.listDocs('default')).toHaveLength(1)
+    } finally {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // Ignore Windows SQLite lock during cleanup
+      }
+    }
   })
 })

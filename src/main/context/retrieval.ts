@@ -219,6 +219,90 @@ export function splitIntoCodeBlocks(nonEmptyNums: number[], byLine: Map<number, 
   return blocks
 }
 
+/**
+ * Splits a source file into chunks aligned to function/class/section boundaries so no function
+ * is cut in half across chunks, and every chunk's section lists all functions it contains.
+ */
+export function chunkSourceLines(relPath: string, rawText: string, maxLines = 55, maxChars = 2800): { section: string; text: string; filePath: string; lineStart: number; lineEnd: number }[] {
+  const lines = rawText.replace(/\r/g, '').split('\n')
+  if (!SOURCE_FILE_RE.test(relPath)) {
+    const out: { section: string; text: string; filePath: string; lineStart: number; lineEnd: number }[] = []
+    for (let i = 0; i < lines.length; i += 65) {
+      const slice = lines.slice(i, i + 65)
+      const numbered = slice.map((ln, idx) => `${i + idx + 1}: ${ln}`).join('\n').trim()
+      if (!numbered) continue
+      out.push({ section: `${relPath} L${i + 1}-${i + slice.length}`, text: numbered, filePath: relPath, lineStart: i + 1, lineEnd: i + slice.length })
+    }
+    return out
+  }
+
+  const byLine = new Map<number, string>()
+  const nonEmptyNums: number[] = []
+  lines.forEach((raw, idx) => {
+    const ln = idx + 1
+    byLine.set(ln, raw)
+    if (raw.trim() !== '') nonEmptyNums.push(ln)
+  })
+  if (!nonEmptyNums.length) return []
+
+  const blocks = splitIntoCodeBlocks(nonEmptyNums, byLine, maxLines)
+  const out: { section: string; text: string; filePath: string; lineStart: number; lineEnd: number }[] = []
+
+  let groupLines: number[] = []
+  let groupLabels: string[] = []
+  const flushGroup = () => {
+    if (!groupLines.length) return
+    const from = groupLines[0]
+    const to = groupLines[groupLines.length - 1]
+    const text = groupLines.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`).join('\n').trim()
+    if (text) {
+      const uniqLabels = [...new Set(groupLabels.filter((l) => l && l !== 'Start / Header'))]
+      const headLabel = uniqLabels.length ? uniqLabels.slice(0, 5).join(', ') : `L${from}-${to}`
+      out.push({
+        section: `${relPath} · ${headLabel} L${from}-${to}`,
+        text,
+        filePath: relPath,
+        lineStart: from,
+        lineEnd: to
+      })
+    }
+    groupLines = []
+    groupLabels = []
+  }
+
+  for (const blk of blocks) {
+    // Oversized single function (> maxLines * 1.4): emit as its own function sub-slices preserving block label
+    if (blk.lines.length > Math.round(maxLines * 1.4)) {
+      flushGroup()
+      for (let i = 0; i < blk.lines.length; i += maxLines) {
+        const sub = blk.lines.slice(i, i + maxLines)
+        const from = sub[0]
+        const to = sub[sub.length - 1]
+        const text = sub.map((ln) => `${ln}: ${byLine.get(ln) ?? ''}`).join('\n').trim()
+        if (text) {
+          out.push({
+            section: `${relPath} · ${blk.label} L${from}-${to}`,
+            text,
+            filePath: relPath,
+            lineStart: from,
+            lineEnd: to
+          })
+        }
+      }
+      continue
+    }
+    const blkChars = blk.lines.reduce((s, ln) => s + (byLine.get(ln)?.length ?? 0) + 6, 0)
+    const curChars = groupLines.reduce((s, ln) => s + (byLine.get(ln)?.length ?? 0) + 6, 0)
+    if (groupLines.length > 0 && (groupLines.length + blk.lines.length > maxLines || curChars + blkChars > maxChars)) {
+      flushGroup()
+    }
+    groupLines.push(...blk.lines)
+    if (blk.label && blk.label !== 'Start / Header') groupLabels.push(blk.label)
+  }
+  flushGroup()
+  return out
+}
+
 /** Extracts up to `windowLines` non-empty lines within the current logical function/block without crossing into the next function. */
 export function extractCodeSlice(
   index: Bm25Index,
@@ -481,12 +565,12 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
       }
     }
   } else if (activeCodeDoc) {
-    // Include the complete active source file (capped cleanly so room remains for top lectures/notes).
+    // Include the complete active source file while reserving slots so ukazka/* samples and lectures always fit alongside it.
     const fileChunks = codeChunks.filter((c) => c.documentId === activeCodeDoc).sort((a, b) => (a.lineStart ?? 0) - (b.lineStart ?? 0))
-    const codeSlotCap = Math.max(1, k - 2)
+    const codeSlotCap = Math.max(1, k - 4)
     let codeChars = 0
     for (const ch of fileChunks) {
-      if (hits.length >= codeSlotCap || codeChars + ch.text.length > 15_000) break
+      if (hits.length >= codeSlotCap || codeChars + ch.text.length > 14_000) break
       if (!seen.has(ch.id)) {
         seen.add(ch.id)
         hits.push(ch)
@@ -500,6 +584,19 @@ export function retrieveKnowledge(index: Bm25Index, allChunks: Chunk[], query: s
     seen.add(r.chunk.id)
     hits.push(r.chunk)
     if (hits.length >= k) break
+  }
+
+  // Ensure sample/log fixtures (e.g. ukazka/auth.log, ukazka/web.log) are included alongside the active code file
+  // whenever slots remain so concrete-input questions (e.g. date spacing, log formats) are answered from real examples.
+  if (activeCodeDoc && !wholeCode && hits.length < k) {
+    const sampleDocs = codeChunks.filter((c) => c.documentId !== activeCodeDoc && !SOURCE_FILE_RE.test(c.filePath ?? c.docName))
+    for (const ch of sampleDocs) {
+      if (hits.length >= k) break
+      if (!seen.has(ch.id)) {
+        seen.add(ch.id)
+        hits.push(ch)
+      }
+    }
   }
 
   // Overview fallback: when a broad project question shares no BM25 tokens, seed leading code chunks + a sample log/data chunk if present.

@@ -104,6 +104,7 @@ describe('how much a Gemini model is asked to think', () => {
     expect(thinkingOptions('gemini-2.5-flash-lite', 220)).toEqual([{ thinkingBudget: 0 }])
     expect(thinkingOptions('gemini-2.5-pro', 220)).toEqual([{ thinkingBudget: 128 }])
     expect(thinkingOptions('gemini-flash-latest', 220)).toEqual([{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }])
+    expect(thinkingOptions('gemini-flash-lite-latest', 300, 'low')).toEqual([{ thinkingLevel: 'low' }, { thinkingBudget: 512 }])
   })
 
   it('a little for a long one, within the reserve', () => {

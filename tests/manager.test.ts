@@ -1574,8 +1574,8 @@ describe('model fallback notice and transient 503 cooldown', () => {
       resolve: () => ({ cfg: gemCfg, model: 'gemini-flash-lite-latest', adapter: gemAdapter, isLocal: false }),
       fallback: (_role, exclude, tried, preferSame) => {
         expect(preferSame).toBe(true)
-        if (!tried?.has(`${exclude}/gemini-3.5-flash-lite`)) {
-          return { cfg: gemCfg, model: 'gemini-3.5-flash-lite', adapter: gemAdapter, isLocal: false }
+        if (!tried?.has(`${exclude}/gemini-flash-latest`)) {
+          return { cfg: gemCfg, model: 'gemini-flash-latest', adapter: gemAdapter, isLocal: false }
         }
         return null
       },
@@ -1593,8 +1593,8 @@ describe('model fallback notice and transient 503 cooldown', () => {
     mgr.askTyped('First question')
     await until(() => mgr.snap.answers.say?.status === 'done', 3000)
 
-    expect([...new Set(usedModels)]).toEqual(['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'])
-    expect(mgr.snap.notice).toContain('gemini-3.5-flash-lite')
+    expect([...new Set(usedModels)]).toEqual(['gemini-flash-lite-latest', 'gemini-flash-latest'])
+    expect(mgr.snap.notice).toContain('gemini-flash-latest')
     expect(mgr.snap.notice).toContain('gemini-flash-lite-latest')
     expect(mgr.snap.notice).not.toContain('дозволили його як запасний')
 
@@ -1603,7 +1603,7 @@ describe('model fallback notice and transient 503 cooldown', () => {
     usedModels.length = 0
     mgr.askTyped('Second question')
     await until(() => usedModels.length > 0 && mgr.snap.answers.say?.status === 'done', 3000)
-    expect([...new Set(usedModels)]).toEqual(['gemini-3.5-flash-lite'])
+    expect([...new Set(usedModels)]).toEqual(['gemini-flash-latest'])
 
     // After 26s total (> 25s TTL), primary model is tried again
     failPrimary = false
@@ -1612,5 +1612,37 @@ describe('model fallback notice and transient 503 cooldown', () => {
     mgr.askTyped('Third question')
     await until(() => usedModels.length > 0 && mgr.snap.answers.say?.status === 'done', 3000)
     expect([...new Set(usedModels)]).toEqual(['gemini-flash-lite-latest'])
+  })
+
+  it('cools down and falls back automatically when a model returns an empty answer (answer_empty)', async () => {
+    const db = new Db(join(mkdtempSync(join(tmpdir(), 'km-empty-')), 'k.db'))
+    const settings = deepMerge(DEFAULT_SETTINGS, { consent: { cloud: true }, autoAnswer: true })
+    const orCfg: ProviderConfig = { id: 'or', label: 'OpenRouter', preset: 'openrouter', protocol: 'openai', baseUrl: 'http://127.0.0.1:1', hasKey: true, allowFallback: true, timeoutMs: 5000 }
+    const used: string[] = []
+    const emptyAdapter = new FakeAdapter((req) => {
+      used.push(req.model)
+      return req.model === 'openrouter/free' ? '' : `ok:${req.model}`
+    })
+    const mgr = new SessionManager({
+      settings: () => settings,
+      db,
+      profile: () => ({ id: 'sb', name: 'SB', preset: 'security_lab', style: 'natural', notes: '' }),
+      resolve: () => ({ cfg: orCfg, model: 'openrouter/free', adapter: emptyAdapter, isLocal: false }),
+      fallback: (_role, exclude, tried) => (!tried?.has(`${exclude}/google/gemma-4-26b-a4b-it:free`) ? { cfg: orCfg, model: 'google/gemma-4-26b-a4b-it:free', adapter: emptyAdapter, isLocal: false } : null),
+      budget: new BudgetManager(settings.budget, {}, { now: Date.now, spentTodayBefore: () => 0 }),
+      newId: (() => {
+        let i = 0
+        return () => `e${++i}`
+      })(),
+      now: Date.now,
+      emit: () => {},
+      log: () => {}
+    })
+    mgr.start({ mode: 'live' })
+    mgr.askTyped('Ako funguje HMAC?')
+    await until(() => mgr.snap.answers.say?.status === 'done', 3000)
+    expect(used[0]).toBe('openrouter/free')
+    expect(mgr.snap.answers.say?.text).toBe('ok:google/gemma-4-26b-a4b-it:free')
+    expect(emptyAdapter.calls[0].think).toBe('low')
   })
 })

@@ -5,7 +5,7 @@ import { fromHttp, ProviderError, rejectsParam } from './errors'
 import { readSse } from './sse'
 
 const NON_CHAT = /embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|search|computer-use|sora/i
-const OPTIONAL_PARAMS = ['temperature', 'stream_options', 'max_completion_tokens', 'max_tokens']
+const OPTIONAL_PARAMS = ['temperature', 'stream_options', 'max_completion_tokens', 'max_tokens', 'reasoning']
 
 /** OpenAI Chat Completions and every OpenAI-compatible server (AnyModel, Ollama /v1, LM Studio, vLLM, LiteLLM). */
 export class OpenAiAdapter implements ProviderAdapter {
@@ -103,6 +103,9 @@ export class OpenAiAdapter implements ProviderAdapter {
     // OpenAI reasoning models only accept max_completion_tokens and the default temperature.
     b[isOpenAi ? 'max_completion_tokens' : 'max_tokens'] = req.maxTokens
     if (!isOpenAi) b.temperature = req.temperature
+    if (this.deps.cfg.preset === 'openrouter' && req.maxTokens <= 800) {
+      b.reasoning = { effort: req.think === 'low' ? 'low' : 'minimal', exclude: true }
+    }
     if (isOpenAi || this.deps.cfg.preset === 'anymodel') b.stream_options = { include_usage: true }
     for (const p of this.dropped) delete b[p]
     return b

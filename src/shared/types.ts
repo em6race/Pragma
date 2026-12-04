@@ -168,6 +168,7 @@ export interface ChatRequest {
   messages: ChatMessage[]
   maxTokens: number
   temperature: number
+  think?: 'minimal' | 'low'
 }
 export type StreamChunk = { type: 'text'; text: string } | { type: 'usage'; inputTokens: number; outputTokens: number }
 

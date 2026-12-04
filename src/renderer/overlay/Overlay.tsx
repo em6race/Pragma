@@ -162,7 +162,7 @@ export function Overlay() {
     if (!bodyEl || !target) return
     const bodyRect = bodyEl.getBoundingClientRect()
     const targetRect = target.getBoundingClientRect()
-    const navPad = 42
+    const navPad = hasRichCode ? 34 : 8
     const desiredTop = Math.max(navPad, Math.round(bodyEl.clientHeight * topRatio))
     const delta = targetRect.top - bodyRect.top - desiredTop
     if (Math.abs(delta) > 8) bodyEl.scrollBy({ top: delta, behavior: 'smooth' })
@@ -334,7 +334,7 @@ export function Overlay() {
     await api.overlay.fit(expanded ? 230 : 560)
   }
 
-  const showNav = hasRichCode || fullAnswer.split('\n').length >= 4 || fullAnswer.length > 220
+  const showScrollTools = Boolean(fullAnswer) && (hasRichCode || fullAnswer.split('\n').length >= 4 || fullAnswer.length > 220)
   const cycleAutoScroll = () => {
     if (manualPause) {
       setManualPause(false)
@@ -377,6 +377,37 @@ export function Overlay() {
           </span>
         )}
         <span className="grow" />
+        {showScrollTools && (
+          <>
+            <button
+              className={`ov-pill ov-head-pill ${autoScroll !== 'off' && !manualPause ? 'on' : ''}`}
+              title={autoScrollTitle}
+              onClick={cycleAutoScroll}
+            >
+              {autoScrollLabel}
+            </button>
+            <button
+              className="ov-btn"
+              title={t('Наверх')}
+              onClick={() => {
+                setManualPause(true)
+                body.current?.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+            >
+              ↑
+            </button>
+            <button
+              className="ov-btn"
+              title={t('Вниз')}
+              onClick={() => {
+                setManualPause(true)
+                body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' })
+              }}
+            >
+              ↓
+            </button>
+          </>
+        )}
         {fullAnswer && (
           <button
             className="ov-btn"
@@ -446,26 +477,9 @@ export function Overlay() {
                 </div>
               )}
               {!q && live && <div className="ov-q faint">{live}</div>}
-              {showNav && (
+              {hasRichCode && (
                 <div className="ov-code-nav">
-                  {hasRichCode && sections.length > 0 && (
-                    <div
-                      className="ov-sec-strip"
-                      onWheel={(e) => {
-                        if (Math.abs(e.deltaY) > 0) {
-                          e.stopPropagation()
-                          e.currentTarget.scrollLeft += e.deltaY
-                        }
-                      }}
-                    >
-                      {sections.map((sec, idx) => (
-                        <button key={idx} className="ov-pill" title={sec} onClick={() => scrollToSection(idx)}>
-                          {sec.length > 22 ? `${sec.slice(0, 21)}…` : sec}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {hasRichCode && sections.length > 6 && (
+                  {sections.length > 0 && (
                     <div className="ov-sec-menu-wrap">
                       <button
                         className={`ov-pill ${secMenuOpen ? 'on' : ''}`}
@@ -492,43 +506,14 @@ export function Overlay() {
                     </div>
                   )}
                   <span className="grow" />
-                  <button
-                    className={`ov-pill ${autoScroll !== 'off' && !manualPause ? 'on' : ''}`}
-                    title={autoScrollTitle}
-                    onClick={cycleAutoScroll}
-                  >
-                    {autoScrollLabel}
+                  <button className={`ov-pill ${compactView ? 'on' : ''}`} onClick={() => setCompactView((v) => !v)}>
+                    {compactView ? t('С кодом') : t('Только 🇺🇦 / кратко')}
                   </button>
-                  {hasRichCode && (
-                    <button className={`ov-pill ${compactView ? 'on' : ''}`} onClick={() => setCompactView((v) => !v)}>
-                      {compactView ? t('С кодом') : t('Только 🇺🇦 / кратко')}
-                    </button>
-                  )}
                   {expanded && codes.length > 0 && (
                     <button className="ov-pill" onClick={() => setTab('code')}>
                       {t('Код')} ({codes.length})
                     </button>
                   )}
-                  <button
-                    className="ov-pill"
-                    title={t('Наверх')}
-                    onClick={() => {
-                      setManualPause(true)
-                      body.current?.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    className="ov-pill"
-                    title={t('Вниз')}
-                    onClick={() => {
-                      setManualPause(true)
-                      body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' })
-                    }}
-                  >
-                    ↓
-                  </button>
                 </div>
               )}
               {say?.text ? (

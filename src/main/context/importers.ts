@@ -1,8 +1,10 @@
 import { t } from '@shared/i18n'
+import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, join, relative } from 'node:path'
 import type { ExtractFailure, ExtractJob, ExtractResult } from './extract'
+import { chunkSourceLines } from './retrieval'
 
 const MAX_BYTES = 15 * 1024 * 1024
 // About a thousand pages. Splitting and indexing the text stays in the main process, so it has to be quick.
@@ -180,6 +182,9 @@ export function scanProjectDir(dirPath: string, maxFiles = 400): { docs: Project
 
   const multi = dirs.length > 1
   const vocabSet = new Set<string>()
+  const seenContentHashes = new Set<string>()
+  // Process shallower/shorter paths first so canonical files win deduplication over nested copies.
+  files.sort((a, b) => relative(a.root, a.full).length - relative(b.root, b.full).length)
   let totalChars = 0
   for (const { root, full } of files) {
     if (totalChars >= MAX_CHARS) break
@@ -192,22 +197,16 @@ export function scanProjectDir(dirPath: string, maxFiles = 400): { docs: Project
     const ext = extname(full).toLowerCase()
     if (ext === '.html' || ext === '.htm') raw = htmlToText(raw)
     if (ext === '.log' && raw.length > 16 * 1024) raw = raw.slice(0, 16 * 1024)
-    if (!raw.trim()) continue
+    const normalized = raw.replace(/\r/g, '').trim()
+    if (!normalized) continue
+    const contentHash = createHash('sha256').update(normalized).digest('hex')
+    if (seenContentHashes.has(contentHash)) continue
+    seenContentHashes.add(contentHash)
     if (totalChars + raw.length > MAX_CHARS) raw = raw.slice(0, MAX_CHARS - totalChars)
     totalChars += raw.length
     const baseRel = relative(root, full).replace(/\\/g, '/')
     const rel = multi ? `${basename(root)}/${baseRel}` : baseRel
-    const lines = raw.replace(/\r/g, '').split('\n')
-    const chunks: ProjectDocImport['chunks'] = []
-    const windowSize = 65
-    for (let i = 0; i < lines.length; i += windowSize) {
-      const slice = lines.slice(i, i + windowSize)
-      const numbered = slice.map((ln, idx) => `${i + idx + 1}: ${ln}`).join('\n').trim()
-      if (!numbered) continue
-      const fnMatch = slice.find((l) => /^\s*(?:def |class |function |async function |export function |[a-zA-Z_][\w]*\s*\(\s*\)\s*\{)/.test(l))
-      const sec = fnMatch ? `${rel} · ${fnMatch.trim().slice(0, 60)}` : `${rel} L${i + 1}-${i + slice.length}`
-      chunks.push({ section: sec, text: numbered, filePath: rel, lineStart: i + 1, lineEnd: i + slice.length })
-    }
+    const chunks = chunkSourceLines(rel, raw)
     if (chunks.length) docs.push({ name: rel, chunks })
     vocabSet.add(rel.split('/').pop() || rel)
     for (const sig of raw.matchAll(/^\s*(?:async\s+)?(?:def|class|function|func|fn)\s+([A-Za-z_][A-Za-z0-9_]{2,32})/gm)) {
